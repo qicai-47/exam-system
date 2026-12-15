@@ -4,6 +4,8 @@ import com.liangxuecai.examsystem.attempt.dto.AttemptStartResponse;
 import com.liangxuecai.examsystem.attempt.dto.AttemptStateResponse;
 import com.liangxuecai.examsystem.attempt.dto.SaveAnswerRequest;
 import com.liangxuecai.examsystem.attempt.dto.SaveAnswerResponse;
+import com.liangxuecai.examsystem.attempt.dto.SubmitAttemptRequest;
+import com.liangxuecai.examsystem.attempt.dto.SubmitAttemptResponse;
 import com.liangxuecai.examsystem.auth.AppUserPrincipal;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -48,5 +50,15 @@ public class AttemptController {
             @Valid @RequestBody SaveAnswerRequest request,
             @AuthenticationPrincipal AppUserPrincipal actor) {
         return attemptService.saveAnswer(attemptId, examQuestionId, request, actor.id());
+    }
+
+    @PostMapping("/api/attempts/{attemptId}/submit")
+    public SubmitAttemptResponse submit(
+            @PathVariable Long attemptId,
+            // The service validates snapshots only when they would be applied.
+            // An already-submitted or timed-out attempt must ignore the body.
+            @RequestBody(required = false) SubmitAttemptRequest request,
+            @AuthenticationPrincipal AppUserPrincipal actor) {
+        return attemptService.submitAttempt(attemptId, request, actor.id());
     }
 }

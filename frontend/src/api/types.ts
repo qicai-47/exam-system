@@ -170,3 +170,12 @@ export interface SaveAnswerResponse {
   savedAt: string
   serverTime: string
 }
+
+export interface SubmitAttemptResponse {
+  attemptId: number
+  status: AttemptStatus
+  score: number
+  maxScore: number
+  submittedAt: string
+  submitReason: SubmitReason
+}

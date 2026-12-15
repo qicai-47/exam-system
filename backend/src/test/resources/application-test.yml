@@ -7,3 +7,5 @@ app:
     working-dir: target/embedded-pg/work
     clean-data-directory: true
     locale: C
+  attempt:
+    scheduling-enabled: false

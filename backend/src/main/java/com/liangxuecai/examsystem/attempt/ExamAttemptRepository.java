@@ -1,10 +1,12 @@
 package com.liangxuecai.examsystem.attempt;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -21,4 +23,18 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from ExamAttempt a where a.id = :id and a.studentId = :studentId")
     Optional<ExamAttempt> lockOwnedById(@Param("id") Long id, @Param("studentId") Long studentId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from ExamAttempt a where a.id = :id")
+    Optional<ExamAttempt> lockById(@Param("id") Long id);
+
+    @Query("""
+            select a.id
+            from ExamAttempt a
+            where a.status = :status and a.deadlineAt <= :now
+            order by a.deadlineAt asc
+            """)
+    List<Long> findOverdueAttemptIds(@Param("status") AttemptStatus status,
+                                     @Param("now") Instant now,
+                                     Pageable pageable);
 }

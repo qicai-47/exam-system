@@ -16,9 +16,13 @@ import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.jayway.jsonpath.JsonPath;
+import com.liangxuecai.examsystem.attempt.AttemptAnswerOption;
 import com.liangxuecai.examsystem.attempt.AttemptAnswerOptionRepository;
+import com.liangxuecai.examsystem.attempt.AttemptStatus;
+import com.liangxuecai.examsystem.attempt.AttemptTimeoutScheduler;
 import com.liangxuecai.examsystem.attempt.ExamAttempt;
 import com.liangxuecai.examsystem.attempt.ExamAttemptRepository;
+import com.liangxuecai.examsystem.attempt.SubmitReason;
 import com.liangxuecai.examsystem.exam.Exam;
 import com.liangxuecai.examsystem.exam.ExamRepository;
 import com.liangxuecai.examsystem.exam.ExamStatus;
@@ -48,6 +52,9 @@ class AttemptIntegrationTests extends ApiTestSupport {
 
     @Autowired
     private AttemptAnswerOptionRepository answerOptionRepository;
+
+    @Autowired
+    private AttemptTimeoutScheduler attemptTimeoutScheduler;
 
     @Test
     void studentExamListShowsOnlyPublishedExamsOrderedByStartTime() throws Exception {
@@ -310,6 +317,13 @@ class AttemptIntegrationTests extends ApiTestSupport {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EXAM_TIME_UP"));
         assertThat(answerOptionRepository.findByAttemptId(expiredAttempt.getId())).isEmpty();
+
+        ExamAttempt settled = examAttemptRepository.findById(expiredAttempt.getId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
+        assertThat(settled.getSubmitReason()).isEqualTo(SubmitReason.TIMEOUT);
+        assertThat(settled.getScore()).isEqualByComparingTo("0.00");
+        assertThat(settled.getMaxScore()).isEqualByComparingTo("15.00");
+        assertThat(settled.getSubmittedAt()).isEqualTo(expiredAttempt.getDeadlineAt());
     }
 
     @Test
@@ -368,6 +382,226 @@ class AttemptIntegrationTests extends ApiTestSupport {
         assertThat(attemptB == null || attemptB.isNull()).isTrue();
     }
 
+    @Test
+    void submitGradesThreeQuestionTypesAndIsIdempotent() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m6.grade.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExamWithThreeTypes(teacher, teacherCsrf, "M6 grading",
+                now.minusSeconds(3600), now.plusSeconds(7200), 60);
+        StudentSession good = newStudent("m6.grade.good");
+        CsrfPair goodCsrf = fetchCsrf();
+        long goodAttemptId = startAttempt(good.login(), goodCsrf, examId);
+        String goodState = attemptState(good.login(), goodAttemptId);
+        QuestionView single = questionByType(goodState, "SINGLE_CHOICE");
+        QuestionView multiple = questionByType(goodState, "MULTIPLE_CHOICE");
+        QuestionView trueFalse = questionByType(goodState, "TRUE_FALSE");
+
+        JsonNode result = objectMapper.readTree(bodyOf(
+                submitAttempt(good.login(), goodCsrf, goodAttemptId, List.of(
+                                answerEntry(single.examQuestionId(), List.of(single.optionIds().get(0))),
+                                answerEntry(multiple.examQuestionId(), multiple.optionIds()),
+                                answerEntry(trueFalse.examQuestionId(),
+                                        List.of(trueFalse.optionIds().get(0)))))
+                        .andExpect(status().isOk())
+                        .andReturn()));
+        assertThat(result.get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(result.get("score").asDouble()).isEqualTo(20.0);
+        assertThat(result.get("maxScore").asDouble()).isEqualTo(20.0);
+        assertThat(result.get("submitReason").asText()).isEqualTo("MANUAL");
+        String submittedAt = result.get("submittedAt").asText();
+        assertThat(submittedAt).isNotBlank();
+
+        JsonNode repeated = objectMapper.readTree(bodyOf(
+                submitAttempt(good.login(), goodCsrf, goodAttemptId,
+                                List.of(answerEntry(single.examQuestionId(),
+                                        List.of(single.optionIds().get(1)))))
+                        .andExpect(status().isOk())
+                        .andReturn()));
+        assertThat(repeated.get("score").asDouble()).isEqualTo(20.0);
+        assertThat(repeated.get("maxScore").asDouble()).isEqualTo(20.0);
+        assertThat(repeated.get("submittedAt").asText()).isEqualTo(submittedAt);
+        assertThat(repeated.get("submitReason").asText()).isEqualTo("MANUAL");
+
+        getAs(good.login().session(), "/api/attempts/" + goodAttemptId)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTEMPT_ALREADY_SUBMITTED"));
+        saveAnswer(good.login(), goodCsrf, goodAttemptId, single.examQuestionId(),
+                        List.of(single.optionIds().get(0)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTEMPT_ALREADY_SUBMITTED"));
+        send(good.login().session(), HttpMethod.POST, "/api/exams/" + examId + "/attempts", goodCsrf)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTEMPT_ALREADY_SUBMITTED"));
+
+        String studentList = getAs(good.login().session(), "/api/student/exams")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode myAttempt = objectMapper.readTree(studentList).get("items").get(0).get("myAttempt");
+        assertThat(myAttempt.get("id").asLong()).isEqualTo(goodAttemptId);
+        assertThat(myAttempt.get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(myAttempt.get("score").asDouble()).isEqualTo(20.0);
+        assertThat(myAttempt.get("maxScore").asDouble()).isEqualTo(20.0);
+        assertThat(myAttempt.get("submitReason").asText()).isEqualTo("MANUAL");
+
+        StudentSession mixed = newStudent("m6.grade.mixed");
+        CsrfPair mixedCsrf = fetchCsrf();
+        long mixedAttemptId = startAttempt(mixed.login(), mixedCsrf, examId);
+        String mixedState = attemptState(mixed.login(), mixedAttemptId);
+        QuestionView mixedSingle = questionByType(mixedState, "SINGLE_CHOICE");
+        QuestionView mixedMultiple = questionByType(mixedState, "MULTIPLE_CHOICE");
+        QuestionView mixedTrueFalse = questionByType(mixedState, "TRUE_FALSE");
+        JsonNode mixedResult = objectMapper.readTree(bodyOf(
+                submitAttempt(mixed.login(), mixedCsrf, mixedAttemptId, List.of(
+                                answerEntry(mixedSingle.examQuestionId(),
+                                        List.of(mixedSingle.optionIds().get(1))),
+                                answerEntry(mixedMultiple.examQuestionId(),
+                                        List.of(mixedMultiple.optionIds().get(0))),
+                                answerEntry(mixedTrueFalse.examQuestionId(),
+                                        List.of(mixedTrueFalse.optionIds().get(1)))))
+                        .andExpect(status().isOk())
+                        .andReturn()));
+        assertThat(mixedResult.get("score").asDouble()).isZero();
+        assertThat(mixedResult.get("maxScore").asDouble()).isEqualTo(20.0);
+        assertThat(mixedResult.get("submitReason").asText()).isEqualTo("MANUAL");
+    }
+
+    @Test
+    void submitSnapshotValidationIsAtomicAndReplacesAllStoredAnswers() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m6.snapshot.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExam(teacher, teacherCsrf, "M6 snapshot",
+                now.minusSeconds(3600), now.plusSeconds(7200), 60);
+
+        StudentSession first = newStudent("m6.snapshot.student.a");
+        CsrfPair firstCsrf = fetchCsrf();
+        long firstAttemptId = startAttempt(first.login(), firstCsrf, examId);
+        String firstState = attemptState(first.login(), firstAttemptId);
+        QuestionView firstSingle = questionByType(firstState, "SINGLE_CHOICE");
+        QuestionView firstMultiple = questionByType(firstState, "MULTIPLE_CHOICE");
+        saveAnswer(first.login(), firstCsrf, firstAttemptId, firstSingle.examQuestionId(),
+                List.of(firstSingle.optionIds().get(0))).andExpect(status().isOk());
+        saveAnswer(first.login(), firstCsrf, firstAttemptId, firstMultiple.examQuestionId(),
+                firstMultiple.optionIds()).andExpect(status().isOk());
+
+        submitAttempt(first.login(), firstCsrf, firstAttemptId, List.of(
+                        answerEntry(firstSingle.examQuestionId(), firstSingle.optionIds()),
+                        answerEntry(firstMultiple.examQuestionId(), firstMultiple.optionIds())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[*].field",
+                        hasItem("answers[0].selectedOptionIds")));
+
+        String afterRejectedSnapshot = attemptState(first.login(), firstAttemptId);
+        assertThat(answerIdsFor(afterRejectedSnapshot, firstSingle.examQuestionId()))
+                .containsExactly(firstSingle.optionIds().get(0));
+        assertThat(answerIdsFor(afterRejectedSnapshot, firstMultiple.examQuestionId()))
+                .containsExactlyElementsOf(firstMultiple.optionIds());
+
+        JsonNode storedResult = objectMapper.readTree(bodyOf(
+                send(first.login().session(), HttpMethod.POST,
+                                "/api/attempts/" + firstAttemptId + "/submit", firstCsrf)
+                        .andExpect(status().isOk())
+                        .andReturn()));
+        assertThat(storedResult.get("score").asDouble()).isEqualTo(15.0);
+        assertThat(storedResult.get("maxScore").asDouble()).isEqualTo(15.0);
+        assertThat(storedResult.get("submitReason").asText()).isEqualTo("MANUAL");
+
+        StudentSession second = newStudent("m6.snapshot.student.b");
+        CsrfPair secondCsrf = fetchCsrf();
+        long secondAttemptId = startAttempt(second.login(), secondCsrf, examId);
+        String secondState = attemptState(second.login(), secondAttemptId);
+        QuestionView secondSingle = questionByType(secondState, "SINGLE_CHOICE");
+        QuestionView secondMultiple = questionByType(secondState, "MULTIPLE_CHOICE");
+        saveAnswer(second.login(), secondCsrf, secondAttemptId, secondSingle.examQuestionId(),
+                List.of(secondSingle.optionIds().get(0))).andExpect(status().isOk());
+        saveAnswer(second.login(), secondCsrf, secondAttemptId, secondMultiple.examQuestionId(),
+                secondMultiple.optionIds()).andExpect(status().isOk());
+
+        JsonNode replacedResult = objectMapper.readTree(bodyOf(
+                submitAttempt(second.login(), secondCsrf, secondAttemptId,
+                                List.of(answerEntry(secondSingle.examQuestionId(),
+                                        List.of(secondSingle.optionIds().get(0)))))
+                        .andExpect(status().isOk())
+                        .andReturn()));
+        assertThat(replacedResult.get("score").asDouble()).isEqualTo(5.0);
+        assertThat(replacedResult.get("maxScore").asDouble()).isEqualTo(15.0);
+    }
+
+    @Test
+    void submitAfterDeadlineIgnoresSnapshotAndSettlesTimeout() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m6.timeout.submit.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExam(teacher, teacherCsrf, "M6 timeout submit",
+                now.minusSeconds(10800), now.plusSeconds(7200), 60);
+        StudentSession student = newStudent("m6.timeout.submit.student");
+        CsrfPair csrf = fetchCsrf();
+        AttemptFixture fixture = createExpiredAttemptWithCorrectAnswers(teacher, examId, student, now);
+
+        JsonNode result = objectMapper.readTree(bodyOf(
+                submitAttempt(student.login(), csrf, fixture.attemptId(), List.of())
+                        .andExpect(status().isOk())
+                        .andReturn()));
+        assertThat(result.get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(result.get("score").asDouble()).isEqualTo(15.0);
+        assertThat(result.get("maxScore").asDouble()).isEqualTo(15.0);
+        assertThat(result.get("submitReason").asText()).isEqualTo("TIMEOUT");
+        assertThat(Instant.parse(result.get("submittedAt").asText())).isEqualTo(fixture.deadlineAt());
+    }
+
+    @Test
+    void getAttemptLazilySettlesExpiredAttempt() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m6.lazy.get.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExam(teacher, teacherCsrf, "M6 lazy get",
+                now.minusSeconds(10800), now.plusSeconds(7200), 60);
+        StudentSession student = newStudent("m6.lazy.get.student");
+        AttemptFixture fixture = createExpiredAttemptWithCorrectAnswers(teacher, examId, student, now);
+
+        getAs(student.login().session(), "/api/attempts/" + fixture.attemptId())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTEMPT_ALREADY_SUBMITTED"));
+
+        ExamAttempt settled = examAttemptRepository.findById(fixture.attemptId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
+        assertThat(settled.getSubmitReason()).isEqualTo(SubmitReason.TIMEOUT);
+        assertThat(settled.getScore()).isEqualByComparingTo("15.00");
+        assertThat(settled.getMaxScore()).isEqualByComparingTo("15.00");
+        assertThat(settled.getSubmittedAt()).isEqualTo(fixture.deadlineAt());
+    }
+
+    @Test
+    void schedulerSettlesOnlyOverdueInProgressAttempts() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m6.scheduler.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExam(teacher, teacherCsrf, "M6 scheduler",
+                now.minusSeconds(10800), now.plusSeconds(7200), 60);
+        StudentSession overdueStudent = newStudent("m6.scheduler.overdue");
+        AttemptFixture overdue = createExpiredAttemptWithCorrectAnswers(
+                teacher, examId, overdueStudent, now);
+        StudentSession activeStudent = newStudent("m6.scheduler.active");
+        CsrfPair activeCsrf = fetchCsrf();
+        long activeAttemptId = startAttempt(activeStudent.login(), activeCsrf, examId);
+
+        attemptTimeoutScheduler.sweepOverdueAttempts();
+
+        ExamAttempt settled = examAttemptRepository.findById(overdue.attemptId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
+        assertThat(settled.getSubmitReason()).isEqualTo(SubmitReason.TIMEOUT);
+        assertThat(settled.getScore()).isEqualByComparingTo("15.00");
+        assertThat(settled.getMaxScore()).isEqualByComparingTo("15.00");
+        assertThat(settled.getSubmittedAt()).isEqualTo(overdue.deadlineAt());
+
+        ExamAttempt active = examAttemptRepository.findById(activeAttemptId).orElseThrow();
+        assertThat(active.getStatus()).isEqualTo(AttemptStatus.IN_PROGRESS);
+        assertThat(active.getSubmittedAt()).isNull();
+        assertThat(active.getScore()).isNull();
+    }
+
     private LoginResult newTeacher(String username) throws Exception {
         createUser(username, username, "TeacherPass1!", UserRole.TEACHER, true);
         return login(username, "TeacherPass1!");
@@ -391,6 +625,22 @@ class AttemptIntegrationTests extends ApiTestSupport {
         return examId;
     }
 
+    private long createPublishedExamWithThreeTypes(LoginResult teacher, CsrfPair csrf, String title,
+                                                   Instant startAt, Instant endAt,
+                                                   int durationMinutes) throws Exception {
+        long singleId = createBankQuestion(teacher, csrf, "SINGLE_CHOICE", "M6QB single " + title);
+        long multipleId = createBankQuestion(teacher, csrf, "MULTIPLE_CHOICE", "M6QB multiple " + title);
+        long trueFalseId = createBankQuestion(teacher, csrf, "TRUE_FALSE", "M6QB truefalse " + title);
+        long examId = createExam(teacher, csrf,
+                examMap(title, startAt, endAt, durationMinutes, null));
+        addQuestionToExam(teacher, csrf, examId, singleId, 5);
+        addQuestionToExam(teacher, csrf, examId, multipleId, 10);
+        addQuestionToExam(teacher, csrf, examId, trueFalseId, 5);
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", csrf)
+                .andExpect(status().isOk());
+        return examId;
+    }
+
     private long createBankQuestion(LoginResult teacher, CsrfPair csrf, String type, String stem) throws Exception {
         MvcResult result = sendJson(teacher.session(), HttpMethod.POST, "/api/questions",
                         objectMapper.writeValueAsString(questionBody(type, stem)), csrf)
@@ -402,7 +652,10 @@ class AttemptIntegrationTests extends ApiTestSupport {
 
     private Map<String, Object> questionBody(String type, String stem) {
         List<Map<String, Object>> options = new ArrayList<>();
-        if ("MULTIPLE_CHOICE".equals(type)) {
+        if ("TRUE_FALSE".equals(type)) {
+            options.add(option("正确", true));
+            options.add(option("错误", false));
+        } else if ("MULTIPLE_CHOICE".equals(type)) {
             options.add(option("A1", true));
             options.add(option("B1", true));
         } else {
@@ -483,6 +736,46 @@ class AttemptIntegrationTests extends ApiTestSupport {
                 objectMapper.writeValueAsString(body), csrf);
     }
 
+    private ResultActions submitAttempt(LoginResult student, CsrfPair csrf, long attemptId,
+                                        List<Map<String, Object>> answers) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("answers", answers);
+        return sendJson(student.session(), HttpMethod.POST,
+                "/api/attempts/" + attemptId + "/submit",
+                objectMapper.writeValueAsString(body), csrf);
+    }
+
+    private Map<String, Object> answerEntry(long examQuestionId, List<Long> selectedOptionIds) {
+        Map<String, Object> answer = new LinkedHashMap<>();
+        answer.put("examQuestionId", examQuestionId);
+        answer.put("selectedOptionIds", selectedOptionIds);
+        return answer;
+    }
+
+    private AttemptFixture createExpiredAttemptWithCorrectAnswers(LoginResult teacher, long examId,
+                                                                  StudentSession student,
+                                                                  Instant referenceNow) throws Exception {
+        JsonNode detail = examDetail(teacher, examId);
+        Instant startedAt = referenceNow.minusSeconds(7200);
+        Instant deadlineAt = referenceNow.minusSeconds(3600);
+        ExamAttempt attempt = examAttemptRepository.saveAndFlush(
+                new ExamAttempt(examId, student.user().getId(), startedAt, deadlineAt));
+        List<AttemptAnswerOption> rows = new ArrayList<>();
+        for (JsonNode question : detail.get("questions")) {
+            long examQuestionId = question.get("id").asLong();
+            for (JsonNode option : question.get("options")) {
+                if (option.get("isCorrect").asBoolean()) {
+                    rows.add(new AttemptAnswerOption(
+                            attempt.getId(), examQuestionId, option.get("id").asLong(), referenceNow));
+                }
+            }
+        }
+        if (!rows.isEmpty()) {
+            answerOptionRepository.saveAllAndFlush(rows);
+        }
+        return new AttemptFixture(attempt.getId(), deadlineAt);
+    }
+
     private QuestionView questionByType(String stateBody, String type) throws Exception {
         JsonNode state = objectMapper.readTree(stateBody);
         for (JsonNode question : state.get("questions")) {
@@ -528,5 +821,8 @@ class AttemptIntegrationTests extends ApiTestSupport {
     }
 
     private record QuestionView(long examQuestionId, List<Long> optionIds) {
+    }
+
+    private record AttemptFixture(long attemptId, Instant deadlineAt) {
     }
 }

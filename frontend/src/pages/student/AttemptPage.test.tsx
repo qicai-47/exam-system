@@ -1,15 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAttempt, saveAttemptAnswer } from '../../api/attempts'
-import type { AttemptState } from '../../api/types'
+import { getAttempt, saveAttemptAnswer, submitAttempt } from '../../api/attempts'
+import type { AttemptState, SubmitAttemptResponse } from '../../api/types'
 import { AttemptPage } from './AttemptPage'
 
 vi.mock('../../api/attempts')
 
 const getAttemptMock = vi.mocked(getAttempt)
 const saveAttemptAnswerMock = vi.mocked(saveAttemptAnswer)
+const submitAttemptMock = vi.mocked(submitAttempt)
 
 function makeAttemptState(overrides: Partial<AttemptState> = {}): AttemptState {
   const now = Date.now()
@@ -66,6 +67,7 @@ describe('AttemptPage', () => {
   beforeEach(() => {
     getAttemptMock.mockReset()
     saveAttemptAnswerMock.mockReset()
+    submitAttemptMock.mockReset()
   })
 
   it('restores saved answers and auto-saves the latest selection', async () => {
@@ -94,19 +96,77 @@ describe('AttemptPage', () => {
     expect(screen.getByText('已作答 1 / 2')).toBeInTheDocument()
   })
 
-  it('disables inputs and explains when the deadline has passed', async () => {
+  it('submits the full current snapshot after confirmation and shows the score', async () => {
+    const actor = userEvent.setup()
+    const attempt = makeAttemptState()
+    getAttemptMock.mockResolvedValue(attempt)
+    submitAttemptMock.mockResolvedValue({
+      attemptId: 41,
+      status: 'SUBMITTED',
+      score: 5,
+      maxScore: 15,
+      submittedAt: attempt.serverTime,
+      submitReason: 'MANUAL',
+    })
+    renderPage()
+    await screen.findByRole('heading', { name: 'M5 作答测试' })
+
+    await actor.click(screen.getByRole('button', { name: '提交' }))
+    const dialog = await screen.findByRole('dialog', { name: '提交试卷' })
+    expect(within(dialog).getByText(/还有 1 题未作答/)).toBeInTheDocument()
+    await actor.click(within(dialog).getByRole('button', { name: '确认提交' }))
+
+    expect(submitAttemptMock).toHaveBeenCalledWith(41, [
+      { examQuestionId: 101, selectedOptionIds: [1002] },
+      { examQuestionId: 102, selectedOptionIds: [] },
+    ])
+    expect(await screen.findByRole('heading', { name: '本次作答已提交' })).toBeInTheDocument()
+    expect(screen.getByText('5 / 15')).toBeInTheDocument()
+    expect(screen.getByText('手动提交')).toBeInTheDocument()
+  })
+
+  it('auto-submits once when the deadline has passed', async () => {
     const now = Date.now()
-    getAttemptMock.mockResolvedValue(
-      makeAttemptState({
-        deadlineAt: new Date(now - 1000).toISOString(),
-        answers: [],
-      }),
-    )
+    const attempt = makeAttemptState({
+      deadlineAt: new Date(now - 1000).toISOString(),
+      answers: [],
+    })
+    getAttemptMock.mockResolvedValue(attempt)
+    const timeoutResult: SubmitAttemptResponse = {
+      attemptId: 41,
+      status: 'SUBMITTED',
+      score: 0,
+      maxScore: 15,
+      submittedAt: attempt.deadlineAt,
+      submitReason: 'TIMEOUT',
+    }
+    submitAttemptMock.mockResolvedValue(timeoutResult)
     renderPage()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('考试时间已到，不能再修改答案。')
-    expect(screen.getByLabelText(/第 1 题选项 A 1/)).toBeDisabled()
-    expect(screen.getByLabelText(/第 2 题选项 A 2/)).toBeDisabled()
-    expect(saveAttemptAnswerMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(submitAttemptMock).toHaveBeenCalledTimes(1))
+    expect(submitAttemptMock).toHaveBeenCalledWith(41, [
+      { examQuestionId: 101, selectedOptionIds: [] },
+      { examQuestionId: 102, selectedOptionIds: [] },
+    ])
+    expect(
+      await screen.findByRole('heading', { name: '考试时间已到，已自动交卷' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('超时交卷')).toBeInTheDocument()
+    expect(submitAttemptMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a retry action when submission fails', async () => {
+    const actor = userEvent.setup()
+    getAttemptMock.mockResolvedValue(makeAttemptState())
+    submitAttemptMock.mockRejectedValue(new Error('network down'))
+    renderPage()
+    await screen.findByRole('heading', { name: 'M5 作答测试' })
+
+    await actor.click(screen.getByRole('button', { name: '提交' }))
+    const dialog = await screen.findByRole('dialog', { name: '提交试卷' })
+    await actor.click(within(dialog).getByRole('button', { name: '确认提交' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('交卷失败')
+    expect(screen.getByRole('button', { name: '重试交卷' })).toBeInTheDocument()
   })
 })

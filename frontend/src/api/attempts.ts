@@ -4,6 +4,8 @@ import type {
   PageResponse,
   SaveAnswerResponse,
   StudentExam,
+  SubmitAttemptResponse,
+  AttemptAnswer,
 } from './types'
 import { apiFetch } from './client'
 
@@ -39,5 +41,15 @@ export function saveAttemptAnswer(
   return apiFetch<SaveAnswerResponse>(`/attempts/${attemptId}/answers/${examQuestionId}`, {
     method: 'PUT',
     body: JSON.stringify({ selectedOptionIds }),
+  })
+}
+
+export function submitAttempt(
+  attemptId: number,
+  answers: AttemptAnswer[],
+): Promise<SubmitAttemptResponse> {
+  return apiFetch<SubmitAttemptResponse>(`/attempts/${attemptId}/submit`, {
+    method: 'POST',
+    body: JSON.stringify({ answers }),
   })
 }

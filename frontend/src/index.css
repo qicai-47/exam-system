@@ -1607,3 +1607,56 @@ p {
     width: 100%;
   }
 }
+
+.attempt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.attempt-submit-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.attempt-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.attempt-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.attempt-result-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.attempt-result-head .eyebrow {
+  margin-bottom: 4px;
+}
+
+.attempt-result-score {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .attempt-actions {
+    width: 100%;
+  }
+
+  .attempt-result-head {
+    flex-direction: column;
+  }
+}
