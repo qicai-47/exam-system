@@ -1,0 +1,6 @@
+app:
+  embedded-postgres:
+    data-dir: target/embedded-pg/test-${random.uuid}
+    working-dir: target/embedded-pg/work
+    clean-data-directory: true
+    locale: C

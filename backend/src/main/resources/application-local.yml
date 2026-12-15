@@ -1,0 +1,6 @@
+app:
+  embedded-postgres:
+    data-dir: ${EMBEDDED_PG_DATA_DIR:.data/postgres}
+    working-dir: ${EMBEDDED_PG_WORKING_DIR:.data/embedded-pg}
+    clean-data-directory: false
+    locale: C

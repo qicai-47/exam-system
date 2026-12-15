@@ -1,7 +1,7 @@
 # 在线考试系统 MVP 设计（v0.1）
 
-> 状态：**已确认**（M0 完成） · 2026-12-15
-> 下一步：M1 工程骨架与测试基线。
+> 状态：**M1 已完成**（2026-12-15）
+> 下一步：M2 登录、角色与账号管理。
 > 本文档随实现更新；字段级契约以最终代码和 README 为准。
 
 ## 0. 一句话目标与完成标准
@@ -106,7 +106,7 @@ PostgreSQL 16
 
 当前机器：JDK 24、Maven 3.6.0、Node 24.11 / npm 11.6、有 Git；**没有 Docker、没有 PostgreSQL、当前进程不是管理员**；Node 可达 npm/Maven 仓库（curl/PowerShell 走系统 TLS 失败，用 Node 或 Maven 下载）。
 
-- **PostgreSQL**：本地开发和测试用真实 PostgreSQL 的嵌入式二进制（Zonky `embedded-postgres`，数据目录放 `.data/`，已 gitignore），不依赖 Docker 和管理员权限；部署用 PostgreSQL 16 容器。M1 第一步验证；若不兼容，备选是下载 PostgreSQL 便携版，或在你有 Docker 后换 Testcontainers。
+- **PostgreSQL**：本地开发和测试使用真实 PostgreSQL 16 的嵌入式二进制（Zonky `embedded-postgres` 2.2.3，已验证），不依赖 Docker；部署用 PostgreSQL 16 容器。注意：在低权限/受限沙箱里，`pg_ctl` 可能无法创建启动所需的受限令牌（Windows 上表现为 error code 87）；后端测试请在普通终端运行，或在 DSH 中给该命令完全权限。
 - **Maven**：用 Maven Wrapper 3.9.x；不依赖系统 Maven 3.6.0。
 - **前端**：`npm.cmd`（PowerShell 执行策略禁止 `npm.ps1`）或把执行策略调到 RemoteSigned；不引入 pnpm。
 - **Docker Compose 的验证**：本机无法运行，M8 交付配置后需要你在有 Docker 的环境（或 VPS）实跑一次；在此之前用 CI（GitHub Actions，带 Docker）验证。演示可以本机原生启动。
@@ -648,7 +648,7 @@ SUBMITTED 为终态，不可重启、不可修改
 | 里程碑 | 内容 | 完成标准 |
 | --- | --- | --- |
 | **M0 设计**（已完成） | 本文档、README 骨架、`.gitignore`、仓库初始化 | 三个选择与默认前提已确认（见第 10 节） |
-| **M1 骨架与测试基线** | 后端工程（Maven Wrapper、Spring Boot、Flyway、健康检查、异常处理骨架、嵌入式 PG 的 local/test 配置）；前端 Vite + React + TS + 路由 + API 客户端骨架；测试基线（一个上下文/健康检查测试、一个前端冒烟测试）；README 开发说明 | `./mvnw verify` 与 `npm test`、`npm run build` 通过；能启动空应用 |
+| **M1 骨架与测试基线**（已完成） | 后端工程（Maven Wrapper、Spring Boot、Flyway、健康检查、异常处理骨架、嵌入式 PG 的 local/test 配置）；前端 Vite + React + TS + 路由 + API 客户端骨架；测试基线；README 开发说明 | 后端 5 个测试 + Maven Wrapper `verify` 通过；前端 4 个测试、typecheck、lint、build 通过；`local` profile 启动、健康检查和 Vite 代理已验证 |
 | **M2 登录、角色与账号管理** | app_user 迁移 + 初始管理员；会话 + CSRF；auth API；管理员用户 API；登录页、用户管理页、路由守卫、导航 | 三种角色能登录；管理员能建/停用/重置用户；权限与 CSRF 测试通过 |
 | **M3 题库** | question/question_option 迁移；题库 API 与校验；题库列表/编辑页 | 三种题型增删改查与校验测试通过 |
 | **M4 组卷与发布** | exam/exam_question/exam_question_option 迁移；考试 CRUD、选题快照、排序、发布校验、只读冻结；考试列表/编辑/发布页 | 发布规则与快照隔离测试通过 |
