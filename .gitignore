@@ -1,0 +1,29 @@
+# Secrets / local environment
+.env
+.env.*
+!.env.example
+
+# Local runtime data (embedded PostgreSQL, logs)
+.data/
+.tools/
+*.log
+
+# Backend (Maven)
+backend/target/
+backend/.mvn/timing.properties
+
+# Frontend (Node / Vite / Playwright)
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.vite/
+
+# IDE / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.iml
+.DS_Store
+Thumbs.db
