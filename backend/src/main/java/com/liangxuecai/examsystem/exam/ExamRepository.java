@@ -13,6 +13,8 @@ public interface ExamRepository extends JpaRepository<Exam, Long>, JpaSpecificat
 
     Optional<Exam> findByIdAndOwnerId(Long id, Long ownerId);
 
+    boolean existsByOwnerIdAndTitle(Long ownerId, String title);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e from Exam e where e.id = :id")
     Optional<Exam> findByIdForUpdate(@Param("id") Long id);

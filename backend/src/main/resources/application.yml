@@ -18,6 +18,7 @@ app:
     password: ${APP_ADMIN_PASSWORD:}
   attempt:
     sweep-interval-ms: ${APP_AUTOSUBMIT_INTERVAL_MS:10000}
+  seed-demo: ${APP_SEED_DEMO:false}
 
 server:
   port: ${SERVER_PORT:8080}
