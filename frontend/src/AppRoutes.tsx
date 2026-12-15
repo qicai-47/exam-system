@@ -9,6 +9,8 @@ import { ForbiddenPage } from './pages/ForbiddenPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { QuestionBankPage } from './pages/teacher/QuestionBankPage'
+import { QuestionEditorPage } from './pages/teacher/QuestionEditorPage'
 
 function RoleHomeRedirect() {
   const { user } = useAuth()
@@ -29,6 +31,12 @@ export function AppRoutes() {
             <Route path="/admin/users" element={<AdminUsersPage />} />
           </Route>
           <Route element={<RequireRole roles={['TEACHER']} />}>
+            <Route path="/teacher/questions" element={<QuestionBankPage />} />
+            <Route path="/teacher/questions/new" element={<QuestionEditorPage />} />
+            <Route
+              path="/teacher/questions/:questionId/edit"
+              element={<QuestionEditorPage />}
+            />
             <Route
               path="/teacher/exams"
               element={

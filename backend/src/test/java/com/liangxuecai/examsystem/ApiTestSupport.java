@@ -110,6 +110,11 @@ abstract class ApiTestSupport {
                 .content(json));
     }
 
+    protected ResultActions send(MockHttpSession session, HttpMethod method, String path,
+                                 CsrfPair csrf) throws Exception {
+        return mockMvc.perform(withCsrf(request(method, path), csrf).session(session));
+    }
+
     protected ResultActions getAs(MockHttpSession session, String path) throws Exception {
         return mockMvc.perform(get(path).session(session));
     }

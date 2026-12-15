@@ -1,4 +1,4 @@
-import type { UserRole } from '../api/types'
+import type { QuestionType, UserRole } from '../api/types'
 
 export const ROLE_OPTIONS: UserRole[] = ['STUDENT', 'TEACHER', 'ADMIN']
 
@@ -6,6 +6,14 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: '管理员',
   TEACHER: '教师',
   STUDENT: '学生',
+}
+
+export const QUESTION_TYPE_OPTIONS: QuestionType[] = ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE']
+
+export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
+  SINGLE_CHOICE: '单选题',
+  MULTIPLE_CHOICE: '多选题',
+  TRUE_FALSE: '判断题',
 }
 
 export function formatDateTime(value: string): string {

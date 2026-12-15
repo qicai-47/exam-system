@@ -8,7 +8,10 @@ import { ROLE_LABELS } from '../ui/labels'
 
 const NAV_ITEMS: Record<UserRole, { to: string; label: string }[]> = {
   ADMIN: [{ to: '/admin/users', label: '用户管理' }],
-  TEACHER: [{ to: '/teacher/exams', label: '考试' }],
+  TEACHER: [
+    { to: '/teacher/questions', label: '题库' },
+    { to: '/teacher/exams', label: '考试' },
+  ],
   STUDENT: [{ to: '/student/exams', label: '我的考试' }],
 }
 

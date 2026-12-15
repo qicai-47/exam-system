@@ -19,3 +19,23 @@ export interface PageResponse<T> {
   size: number
   total: number
 }
+
+export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE'
+
+export interface QuestionOption {
+  id: number
+  optionKey: string
+  content: string
+  isCorrect: boolean
+  order: number
+}
+
+export interface Question {
+  id: number
+  type: QuestionType
+  stem: string
+  explanation: string | null
+  options: QuestionOption[]
+  createdAt: string
+  updatedAt: string
+}
