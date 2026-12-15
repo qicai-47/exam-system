@@ -15,6 +15,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -28,7 +29,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ProblemDetail> handleApiException(ApiException ex, HttpServletRequest request) {
-        return respond(ex.getStatus(), ex.getCode(), ex.getMessage(), request);
+        ProblemDetail problem = problem(ex.getStatus(), ex.getCode(), ex.getMessage(), request);
+        if (!ex.getFieldErrors().isEmpty()) {
+            problem.setProperty("fieldErrors", ex.getFieldErrors());
+        }
+        return ResponseEntity.status(ex.getStatus()).body(problem);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -41,6 +46,14 @@ public class GlobalExceptionHandler {
                         Optional.ofNullable(error.getDefaultMessage()).orElse("参数不合法")))
                 .toList();
         problem.setProperty("fieldErrors", fieldErrors);
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ProblemDetail> handleTypeMismatch(MethodArgumentTypeMismatchException ex,
+                                                            HttpServletRequest request) {
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "请求参数校验失败", request);
+        problem.setProperty("fieldErrors", List.of(new FieldViolation(ex.getName(), "参数值不合法")));
         return ResponseEntity.badRequest().body(problem);
     }
 
@@ -77,8 +90,5 @@ public class GlobalExceptionHandler {
         problem.setInstance(URI.create(request.getRequestURI()));
         problem.setProperty("code", code);
         return problem;
-    }
-
-    public record FieldViolation(String field, String message) {
     }
 }

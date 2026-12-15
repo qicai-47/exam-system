@@ -1,10 +1,6 @@
 spring:
   application:
     name: exam-system
-  config:
-    import:
-      - optional:file:./.env[.properties]
-      - optional:file:../.env[.properties]
   datasource:
     url: "${DB_URL:jdbc:postgresql://localhost:5432/exam}"
     username: ${DB_USERNAME:exam}
@@ -16,8 +12,20 @@ spring:
   flyway:
     enabled: true
 
+app:
+  admin:
+    username: ${APP_ADMIN_USERNAME:}
+    password: ${APP_ADMIN_PASSWORD:}
+
 server:
   port: ${SERVER_PORT:8080}
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${APP_SESSION_COOKIE_SECURE:false}
   error:
     include-message: never
     include-stacktrace: never

@@ -1,3 +1,9 @@
+spring:
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:../.env[.properties]
+
 app:
   embedded-postgres:
     data-dir: ${EMBEDDED_PG_DATA_DIR:.data/postgres}

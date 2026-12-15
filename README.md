@@ -2,21 +2,33 @@
 
 一个用于展示独立全栈交付能力的在线考试系统：管理员建账号，教师建题库/组卷/发布，学生在服务端计时下作答并自动保存，提交幂等、超时自动交卷、客观题自动判分，教师查看统计。
 
-**技术栈**：Spring Boot 3.5.16 + Java 21、React 19 + TypeScript + Vite、PostgreSQL 16（Flyway）。
-**当前阶段**：**M1 工程骨架与测试基线（已完成）**。下一步：M2 登录、角色与账号管理。
+**技术栈**：Spring Boot 3.5.16 + Java 21（Spring Security 会话认证 + CSRF）、React 19 + TypeScript + Vite、PostgreSQL 16（Flyway）。
+**当前阶段**：**M2 登录、角色与账号管理（已完成）**。下一步：M3 题库。
 
 - 设计文档：[docs/design.md](docs/design.md)（范围、关键取舍、数据模型、接口清单、页面流程、测试策略、里程碑）
-- 里程碑：M0 设计 → **M1 骨架** → M2 登录/账号 → M3 题库 → M4 组卷发布 → M5 作答会话/自动保存 → M6 提交/超时/判分 → M7 成绩/统计 → M8 部署/交付
+- 里程碑：M0 设计 → M1 骨架 → **M2 登录/账号** → M3 题库 → M4 组卷发布 → M5 作答会话/自动保存 → M6 提交/超时/判分 → M7 成绩/统计 → M8 部署/交付
 
-## M1 已交付
+## 已交付
+
+### M1：工程骨架与测试基线
 
 - Spring Boot 3.5.16 后端、Java 21 目标版本、Maven Wrapper 3.9.16
-- Flyway 基线迁移；统一错误响应（RFC 7807 ProblemDetail + 稳定 `code`）
-- `local` / `test` profile 启动**真实 PostgreSQL 16**（Zonky embedded-postgres 2.2.3），不依赖 Docker 或系统安装的 PostgreSQL
-- `GET /api/health` 健康检查（含数据库连通性探测）
-- React 19 + TypeScript + Vite 8 前端骨架、占位路由、API 客户端（ProblemDetail → `ApiError`）、首页健康状态
-- 测试：后端 5 个（集成测试 2 + 异常处理 3），前端 4 个（路由冒烟 2 + API 客户端 2）
-- 已验证：`mvnw verify`、`npm test`、`npm run typecheck`、`npm run lint`、`npm run build`、`local` profile 启动 + 健康检查、Vite `/api` 代理
+- Flyway 迁移；统一错误响应（RFC 7807 ProblemDetail + 稳定 `code`）
+- `local` / `test` profile 启动真实 PostgreSQL 16（Zonky embedded-postgres 2.2.3），不依赖 Docker 或系统安装的 PostgreSQL
+- `/api/health` 健康检查（含数据库连通性）
+- React 19 + TypeScript + Vite 8 前端骨架、API 客户端与测试基线
+
+### M2：登录、角色与账号管理
+
+- `V2__create_app_user.sql`：`app_user` 表、角色/状态约束、用户名小写不变量
+- 首次启动时用 `APP_ADMIN_USERNAME` / `APP_ADMIN_PASSWORD` 创建初始管理员（已有管理员则忽略环境变量）
+- 会话登录：BCrypt 密码校验、HttpOnly 会话 Cookie、8 小时会话、同源 Cookie
+- CSRF：`GET /api/auth/csrf` 取 token，写请求带 `X-XSRF-TOKEN`；登录后轮换 token；CSRF 失败统一返回 403 `CSRF_INVALID`
+- 接口：`GET /api/auth/me`、`POST /api/auth/login`、`POST /api/auth/logout`，以及 4 个管理员用户管理接口
+- 管理员用户管理：分页列表、关键字/角色/状态筛选、新建、改显示名/角色/状态、重置密码
+- 账号保护：不能停用或降级自己（`CANNOT_MODIFY_SELF`）；不能移除最后一个启用的管理员（`LAST_ADMIN`）；响应不包含密码哈希
+- 前端：登录页、AuthContext、路由守卫、角色导航、管理员用户管理页（筛选、分页、新建/编辑/重置密码弹窗）
+- 前端首页现在是 `/login`；登录后按角色跳转：管理员 → `/admin/users`，教师 → `/teacher/exams`（占位），学生 → `/student/exams`（占位）
 
 ## 目录结构
 
@@ -24,18 +36,21 @@
 .
 ├─ backend/                         Spring Boot 后端
 │  ├─ src/main/java/com/liangxuecai/examsystem/
-│  │  ├─ common/                    统一异常与 ApiException
-│  │  ├─ config/                    嵌入式 PostgreSQL 配置
+│  │  ├─ auth/                      登录、UserDetails、会话与 CSRF 接口
+│  │  ├─ user/                      用户实体、管理员用户管理与初始管理员
+│  │  ├─ config/                    SecurityConfig、嵌入式 PG、属性配置
+│  │  ├─ common/                    ProblemDetail 错误、分页、ApiException
 │  │  └─ health/                    /api/health
-│  ├─ src/main/resources/           application.yml、Flyway 迁移
-│  └─ src/test/                     集成测试与异常处理测试
+│  ├─ src/main/resources/           application*.yml、Flyway 迁移
+│  └─ src/test/                     集成测试与单元测试
 ├─ frontend/                        React + TypeScript + Vite
-│  ├─ src/api/                      API 客户端
-│  ├─ src/pages/                    首页与占位页
-│  ├─ src/test/                     Vitest 测试
-│  └─ vitest.config.ts              测试配置
-├─ docs/design.md                   设计文档
-├─ .env.example                     后端环境变量模板（不要提交 .env）
+│  ├─ src/api/                      请求封装、CSRF、认证/管理员 API
+│  ├─ src/auth/                     AuthContext、路由守卫、角色跳转
+│  ├─ src/pages/                    登录页、管理员用户管理页、占位页
+│  ├─ src/components/               AppLayout、Modal、PageShell 等
+│  └─ vitest.config.ts
+├─ docs/design.md
+├─ .env.example
 └─ .gitignore / .gitattributes
 ```
 
@@ -48,16 +63,25 @@
 - 首次构建需要联网下载 Maven/npm 依赖
 - **不需要 Docker，也不需要预装 PostgreSQL**（本地开发由嵌入式 PostgreSQL 16 提供）
 
-### 1. 环境变量
+### 1. 配置 `.env`（M2 必须）
 
 ```powershell
 Copy-Item .env.example .env
 # macOS/Linux: cp .env.example .env
 ```
 
-后端的 `local` profile 目前不需要这些变量；复制模板只是为了后续里程碑（管理员初始化、会话 Cookie 安全、自动交卷间隔等）。`.env` 已被 `.gitignore` 忽略，模板中没有任何真实密钥。
+编辑 `.env`，至少设置：
 
-后端会读取工作目录及其上级目录的 `.env`（properties 格式：简单的 `KEY=VALUE`，不使用 `export`）。前端变量单独放在 `frontend/.env`，模板见 [frontend/.env.example](frontend/.env.example)。
+```dotenv
+APP_ADMIN_USERNAME=admin
+APP_ADMIN_PASSWORD=请换成一个足够强的密码
+```
+
+- 本地 `local` profile 会从工作目录及其上级目录读取 `.env`；`.env` 已被 `.gitignore` 忽略，仓库里只有不含真实密钥的 `.env.example`。
+- 后端只有在**没有任何管理员**时才会用这两个值创建初始管理员；之后修改 `.env` 不会改已有密码。需要改密码时登录管理员账号，在用户管理里“重置密码”（可以重置自己）。
+- 若首次启动没有 `.env`、也没有管理员，服务会拒绝启动并提示设置 `APP_ADMIN_USERNAME` / `APP_ADMIN_PASSWORD`。
+- `test` profile 不读取 `.env`，测试有独立的测试账号；生产/Docker 通过环境变量或 `env_file` 注入。
+- 前端变量单独放在 `frontend/.env`，模板见 [frontend/.env.example](frontend/.env.example)。
 
 ### 2. 启动后端
 
@@ -73,10 +97,10 @@ cd backend
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-- `local` profile 会启动嵌入式 PostgreSQL 16，首次运行会解压数据库二进制并初始化到 `backend/.data/postgres`，之后复用。删除 `backend/.data` 即可重置本地数据库。
+- `local` profile 启动嵌入式 PostgreSQL 16，首次运行会解压数据库二进制并初始化到 `backend/.data/postgres`，之后复用。删除 `backend/.data` 可以重置本地数据库（包括初始管理员）。
+- Flyway 会自动执行 `V2__create_app_user.sql` 并创建初始管理员。
 - 健康检查：`GET http://localhost:8080/api/health` → `{"status":"UP","db":"UP"}`。
-- 不指定 profile 时，Spring Boot 使用 `application.yml` 中 `DB_URL / DB_USERNAME / DB_PASSWORD` 指向的外部 PostgreSQL；本地开发请显式使用 `local`。
-- Maven Wrapper 首次运行会下载 Maven 3.9.16，需要网络。
+- 不指定 profile 时使用 `application.yml` 中的外部 PostgreSQL 和数据源环境变量；本地开发请显式使用 `local`。
 
 ### 3. 启动前端
 
@@ -86,14 +110,14 @@ npm install
 npm run dev
 ```
 
-访问 http://localhost:5173 。Vite 会把 `/api` 代理到 `http://localhost:8080`，首页会显示后端健康状态。代理目标可在启动进程前用环境变量 `VITE_API_PROXY_TARGET` 覆盖。
+访问 http://localhost:5173 。Vite 会把 `/api` 代理到 `http://localhost:8080`；代理目标可用进程环境变量 `VITE_API_PROXY_TARGET` 覆盖。
 
-前端目前有首页和占位路由：`/login`、`/student/exams`、`/teacher/exams`、`/admin/users`；真实业务页面从 M2 开始实现。
+用 `.env` 里的管理员账号登录后会进入用户管理页，可以创建教师/学生账号、停用账号或重置密码。教师和学生登录后会看到各自的占位页（题库/考试在 M3–M4 实现）。
 
 ## 测试与检查
 
 ```powershell
-# 后端：编译 + 单元/集成测试 + 打包（测试会自己启动隔离的嵌入式 PostgreSQL 16）
+# 后端：编译 + 单元/集成测试 + 打包（测试自己启动隔离的嵌入式 PostgreSQL 16）
 cd backend
 .\mvnw.cmd verify
 
@@ -105,35 +129,55 @@ npm run lint
 npm run build
 ```
 
-- 后端测试使用真实 PostgreSQL 16 + Flyway，不使用 H2。测试数据目录在 `backend/target/embedded-pg/` 下，每次运行使用独立的随机目录；`.\mvnw.cmd clean` 可清理。
-- 前端 Vitest 配置为 worker threads，避免部分受限环境阻止子进程 fork。
-- 当前测试数量：后端 5，前端 4。
+- 后端测试使用真实 PostgreSQL 16 + Flyway，不使用 H2。测试数据目录在 `backend/target/embedded-pg/` 下，每次运行使用独立随机目录；`.\mvnw.cmd clean` 可清理。
+- 后端测试走真实 CSRF cookie/header 流程和真实登录会话，不使用 `.with(csrf())` 或伪造用户绕过安全链。
+- 前端测试默认使用 Vitest worker threads，避免部分受限环境阻止子进程 fork。
+- 当前测试数量：后端 24，前端 22（6 个测试文件）。
 
-### 本次验证（2026-12-15）
+### M2 验证结果（2026-12-15）
 
-- `.\mvnw.cmd verify`：BUILD SUCCESS，测试 5/5
-- `npm test`：2 个测试文件、4 个测试通过；`npm run typecheck` / `npm run lint` / `npm run build` 通过
-- `local` profile：启动成功，`GET /api/health` 返回 `200 {"status":"UP","db":"UP"}`
-- Vite dev server：首页 `200`，经 Vite 代理的 `/api/health` 同样返回 `200 {"status":"UP","db":"UP"}`
+- 后端 `verify`：24/24 通过（认证/CSRF/角色/用户管理/自我保护/最后管理员/初始管理员）
+- 前端 `npm test`：22/22 通过；`npm run typecheck`、`npm run lint`、`npm run build` 通过
+- 用打包后的后端 jar + 临时嵌入式 PG + 进程环境变量做过一次真实冒烟：登录 → `/api/auth/me` → 管理员列表 → 创建教师 → 登出 → 登出后 `/api/auth/me` 返回 401
+- 完整浏览器端点击流程（真实后端 + Vite + 浏览器）将在 M8 的 Playwright E2E 中覆盖；M2 已通过组件测试与后端集成测试覆盖页面逻辑和接口链路
+
+## 安全与已知限制
+
+- 会话 Cookie：HttpOnly、SameSite=Lax，生产环境通过 `APP_SESSION_COOKIE_SECURE=true` 启用 Secure；会话 8 小时。
+- CSRF：除 GET/HEAD/OPTIONS 外的写请求都需要 token；token 在登录后轮换；CSRF 失败返回 403 `CSRF_INVALID`。
+- 密码用 BCrypt 存储；接口从不返回密码哈希。密码长度 8–72 个字符，且 UTF-8 编码不超过 72 字节。
+- 登录失败统一返回 401 `INVALID_CREDENTIALS`，不区分“用户不存在 / 密码错误 / 已停用”。
+- **已知限制**：管理员停用账号或修改角色后，用户已有的会话不会立即失效或刷新权限，直到其登出或会话过期；这是 M2 的记录在案的取舍，后续可用 SessionRegistry 强制下线解决。
+- 暂无登录限流、验证码、自助找回密码；忘记密码需要管理员重置。
+- 受限沙箱（如 DSH 的低完整性沙箱）里启动嵌入式 PostgreSQL 可能报 `pg_ctl: could not create restricted token: error code 87`；请在普通终端运行，或给该命令完全权限。
 
 ## 常见问题
 
-- **`pg_ctl: could not create restricted token: error code 87`（Windows）**：运行环境权限不足时，嵌入式 PostgreSQL 的 `pg_ctl` 无法创建启动子进程所需的受限令牌。请在普通终端运行，或在 DSH 中给后端测试/启动命令完全权限；这是运行环境限制，不是代码依赖管理员权限。
-- **后端没有用 `local` profile 启动**：默认 profile 会尝试连接外部 PostgreSQL，若没有会启动失败；本地开发请带 `-Dspring-boot.run.profiles=local`。
-- **Port 8080 被占用**：用 `SERVER_PORT` 换端口，并同步设置前端代理目标 `VITE_API_PROXY_TARGET`。
+- **启动报“未找到管理员账号”**：按上面的步骤创建 `.env` 并设置 `APP_ADMIN_USERNAME` / `APP_ADMIN_PASSWORD`；如果已有 `.env`，确认值不为空。
+- **初始管理员密码忘了/用成了示例值**：用该密码登录后在“用户管理”里重置自己的密码；或者删除 `backend/.data` 后重新启动，让初始化重新执行（会清空本地数据）。
+- **登录后又遇到 403 `CSRF_INVALID`**：前端会在登录/登出后刷新 token，并在 403 时自动重试一次；如果手动用 curl/Postman 调接口，需要先 `GET /api/auth/csrf`，带 Cookie 并设置 `X-XSRF-TOKEN` 头。
 - **PowerShell 不允许运行 `npm.ps1`**：改用 `npm.cmd`，或执行 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`。
+- **Port 8080 被占用**：用 `SERVER_PORT` 换端口，并同步设置前端代理目标 `VITE_API_PROXY_TARGET`。
 - **网络较慢**：
   - npm：`npm install --registry=https://registry.npmmirror.com`
   - Maven：在 `~/.m2/settings.xml` 配置镜像（如 `https://maven.aliyun.com/repository/public`），或运行时加 `-s <settings.xml>`
   - Maven Wrapper 下载 Maven 发行版时，可设置 `MVNW_REPOURL=https://maven.aliyun.com/repository/public`
+- **后端嵌入式 PostgreSQL 二进制**：当前覆盖 Windows amd64 与 Linux amd64；其他平台需要补充对应依赖或用 Docker。
 
-## 已知限制（M1 阶段）
+## 接口速览（M2）
 
-- 前端只有首页、占位路由和健康状态；登录、路由守卫、业务页面尚未实现。
-- 后端目前只有 `/api/health` 一个业务接口；统一错误处理会随业务接口继续扩展。
-- 嵌入式 PostgreSQL 二进制当前覆盖 Windows amd64 与 Linux amd64；其他平台需要补充对应依赖或改用 Docker。
-- 本机没有 Docker，Docker Compose 配置与部署验证在 M8 完成。
-- 后端集成测试会启动真实数据库进程，在受限沙箱里需要完全权限（见上方常见问题）。
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/auth/csrf` | 公开 | 取 CSRF token，返回 `{token, headerName}` |
+| POST | `/api/auth/login` | 公开（需 CSRF） | `{username, password}`；建立会话并返回当前用户 |
+| POST | `/api/auth/logout` | 登录 | 注销并失效会话 |
+| GET | `/api/auth/me` | 登录 | 当前用户 |
+| GET | `/api/admin/users` | ADMIN | 分页列表，支持 keyword/role/enabled |
+| POST | `/api/admin/users` | ADMIN | 新建用户 |
+| PATCH | `/api/admin/users/{id}` | ADMIN | 改显示名/角色/启用状态 |
+| POST | `/api/admin/users/{id}/reset-password` | ADMIN | 重置密码 |
+
+完整清单与字段约定见 [docs/design.md](docs/design.md) 第 5 节。
 
 ## 关键设计
 

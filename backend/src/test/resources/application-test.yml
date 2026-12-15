@@ -1,4 +1,7 @@
 app:
+  admin:
+    username: admin
+    password: TestAdmin123!
   embedded-postgres:
     data-dir: target/embedded-pg/test-${random.uuid}
     working-dir: target/embedded-pg/work

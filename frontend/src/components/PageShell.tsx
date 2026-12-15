@@ -12,7 +12,7 @@ export function PageShell({ children }: PageShellProps) {
         <Link className="brand" to="/">
           在线考试系统
         </Link>
-        <span className="tag">MVP · M1</span>
+        <span className="tag">MVP</span>
       </header>
       <main className="page-content">{children}</main>
       <footer className="app-footer">个人项目 · Spring Boot + React + PostgreSQL</footer>
