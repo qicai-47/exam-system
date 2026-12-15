@@ -11,6 +11,9 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { QuestionBankPage } from './pages/teacher/QuestionBankPage'
 import { QuestionEditorPage } from './pages/teacher/QuestionEditorPage'
+import { ExamCreatePage } from './pages/teacher/ExamCreatePage'
+import { ExamEditorPage } from './pages/teacher/ExamEditorPage'
+import { TeacherExamsPage } from './pages/teacher/TeacherExamsPage'
 
 function RoleHomeRedirect() {
   const { user } = useAuth()
@@ -37,13 +40,16 @@ export function AppRoutes() {
               path="/teacher/questions/:questionId/edit"
               element={<QuestionEditorPage />}
             />
+            <Route path="/teacher/exams" element={<TeacherExamsPage />} />
+            <Route path="/teacher/exams/new" element={<ExamCreatePage />} />
+            <Route path="/teacher/exams/:examId" element={<ExamEditorPage />} />
             <Route
-              path="/teacher/exams"
+              path="/teacher/exams/:examId/stats"
               element={
                 <PlaceholderPage
-                  title="考试"
-                  milestone="M4"
-                  description="组卷、发布与统计将在 M4 完成。"
+                  title="考试统计"
+                  milestone="M7"
+                  description="考试统计将在 M7 完成。"
                 />
               }
             />

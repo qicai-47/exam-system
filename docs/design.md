@@ -1,7 +1,7 @@
 # 在线考试系统 MVP 设计（v0.1）
 
-> 状态：**M3 已完成**（2026-12-15）
-> 下一步：M4 组卷与发布。
+> 状态：**M4 已完成**（2026-12-15）
+> 下一步：M5 作答会话与自动保存。
 > 本文档随实现更新；字段级契约以最终代码和 README 为准。
 
 ## 0. 一句话目标与完成标准
@@ -220,7 +220,7 @@ PostgreSQL 16
 }
 ```
 
-- 常见 `code`：`VALIDATION_FAILED`(400)、`INVALID_CREDENTIALS`(401)、`UNAUTHENTICATED`(401)、`FORBIDDEN`(403)、`CSRF_INVALID`(403)、`NOT_FOUND`(404)、`USERNAME_TAKEN`(409)、`LAST_ADMIN`(409)、`CANNOT_MODIFY_SELF`(409)、`EXAM_NOT_DRAFT`(409)、`EXAM_NOT_PUBLISHED`(409)、`EXAM_NOT_STARTED`(409)、`EXAM_ENDED`(409)、`DUPLICATE_QUESTION`(409)、`ATTEMPT_ALREADY_SUBMITTED`(409)、`EXAM_TIME_UP`(409)、`ATTEMPT_NOT_SUBMITTED`(409)。
+- 常见 `code`：`VALIDATION_FAILED`(400)、`INVALID_CREDENTIALS`(401)、`UNAUTHENTICATED`(401)、`FORBIDDEN`(403)、`CSRF_INVALID`(403)、`NOT_FOUND`(404)、`USERNAME_TAKEN`(409)、`LAST_ADMIN`(409)、`CANNOT_MODIFY_SELF`(409)、`EXAM_NOT_DRAFT`(409)、`EXAM_EMPTY`(409)、`EXAM_NOT_PUBLISHED`(409)、`EXAM_NOT_STARTED`(409)、`EXAM_ENDED`(409)、`DUPLICATE_QUESTION`(409)、`ATTEMPT_ALREADY_SUBMITTED`(409)、`EXAM_TIME_UP`(409)、`ATTEMPT_NOT_SUBMITTED`(409)。
 - 校验错误 `fieldErrors: [{field, message}]`。异常不把堆栈返回给客户端。
 - 列表分页统一：`page` 从 0 开始，默认 20，最大 100；响应 `{items, page, size, total}`。
 
@@ -422,7 +422,7 @@ erDiagram
 | DELETE | `/api/exams/{id}/questions/{examQuestionId}` | 204；仅 DRAFT |
 | POST | `/api/exams/{id}/publish` | 校验后发布 → 200；校验失败 409/400；已发布 → 409 `EXAM_NOT_DRAFT` |
 
-发布校验：至少 1 题；每题选项与正确项有效；`passScore` 为空或 0 ≤ passScore ≤ 总分；`endAt > now`。发布时写入 `publishedAt`。发布后对试卷或元数据的任何改动都是 `EXAM_NOT_DRAFT`。
+发布校验：至少 1 题（否则 409 `EXAM_EMPTY`）；每题选项与正确项有效；`passScore` 为空或 0 ≤ passScore ≤ 总分（否则 400 `VALIDATION_FAILED` + `fieldErrors`）；`endAt > now`（否则 400 `VALIDATION_FAILED` + `fieldErrors`）。发布时写入 `publishedAt`。发布后对试卷或元数据的任何改动都是 `EXAM_NOT_DRAFT`。列表按 `created_at` 倒序。
 
 考试详情的 `phase` 推导：DRAFT；PUBLISHED 且 `now < startAt` → SCHEDULED；`startAt <= now < endAt` → ONGOING；`now >= endAt` → ENDED。
 
@@ -651,7 +651,7 @@ SUBMITTED 为终态，不可重启、不可修改
 | **M1 骨架与测试基线**（已完成） | 后端工程（Maven Wrapper、Spring Boot、Flyway、健康检查、异常处理骨架、嵌入式 PG 的 local/test 配置）；前端 Vite + React + TS + 路由 + API 客户端骨架；测试基线；README 开发说明 | 后端 5 个测试 + Maven Wrapper `verify` 通过；前端 4 个测试、typecheck、lint、build 通过；`local` profile 启动、健康检查和 Vite 代理已验证 |
 | **M2 登录、角色与账号管理**（已完成） | app_user 迁移 + 初始管理员；会话 + CSRF；auth API；管理员用户 API；登录页、用户管理页、路由守卫、导航 | 后端 24 个测试（含真实 CSRF/会话流程、角色、自我保护、最后管理员、初始管理员）通过；前端 22 个测试、typecheck、lint、build 通过；打包后端的真实登录/用户管理/登出冒烟通过 |
 | **M3 题库**（已完成） | question/question_option 迁移；题库 API 与校验；题库列表/编辑页 | 后端 5 个题库集成测试（总计 29）通过；前端新增 7 个题库测试（总计 29）通过 typecheck/lint/build |
-| **M4 组卷与发布** | exam/exam_question/exam_question_option 迁移；考试 CRUD、选题快照、排序、发布校验、只读冻结；考试列表/编辑/发布页 | 发布规则与快照隔离测试通过 |
+| **M4 组卷与发布**（已完成） | exam/exam_question/exam_question_option 迁移；考试 CRUD、选题快照、排序、发布校验、只读冻结；考试列表/编辑/发布页 | 后端 8 个考试集成测试（总计 37）通过；前端新增 10 个考试测试（总计 39）通过 typecheck/lint/build |
 | **M5 作答会话与自动保存** | exam_attempt/attempt_answer_option 迁移；开始、状态读取、保存答案、截止校验；学生考试列表与作答页（倒计时、自动保存、刷新恢复） | 开始/保存/过期拒绝/归属测试通过；前端倒计时与自动保存 hook 测试通过；作答可恢复 |
 | **M6 提交、超时与判分** | 判分逻辑；提交（含快照、幂等）；行锁并发；定时任务 + 惰性结算；作答页提交/到点自动交卷/错误处理 | 幂等、并发、超时、判分测试通过；手动与超时两种交卷路径可演示 |
 | **M7 成绩与统计** | 成绩 API（分数先出、解析考试后可见）；教师作答列表与统计 API；成绩页、统计页 | 成绩可见性与统计口径测试通过；统计页可演示 |

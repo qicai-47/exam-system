@@ -1,4 +1,4 @@
-import type { QuestionType, UserRole } from '../api/types'
+import type { ExamPhase, ExamStatus, QuestionType, UserRole } from '../api/types'
 
 export const ROLE_OPTIONS: UserRole[] = ['STUDENT', 'TEACHER', 'ADMIN']
 
@@ -14,6 +14,20 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   SINGLE_CHOICE: '单选题',
   MULTIPLE_CHOICE: '多选题',
   TRUE_FALSE: '判断题',
+}
+
+export const EXAM_STATUS_OPTIONS: ExamStatus[] = ['DRAFT', 'PUBLISHED']
+
+export const EXAM_STATUS_LABELS: Record<ExamStatus, string> = {
+  DRAFT: '草稿',
+  PUBLISHED: '已发布',
+}
+
+export const EXAM_PHASE_LABELS: Record<ExamPhase, string> = {
+  DRAFT: '草稿',
+  SCHEDULED: '已发布 · 未开始',
+  ONGOING: '进行中',
+  ENDED: '已结束',
 }
 
 export function formatDateTime(value: string): string {
