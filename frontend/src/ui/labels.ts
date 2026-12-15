@@ -1,4 +1,11 @@
-import type { ExamPhase, ExamStatus, QuestionType, UserRole } from '../api/types'
+import type {
+  AttemptStatus,
+  ExamPhase,
+  ExamStatus,
+  QuestionType,
+  SubmitReason,
+  UserRole,
+} from '../api/types'
 
 export const ROLE_OPTIONS: UserRole[] = ['STUDENT', 'TEACHER', 'ADMIN']
 
@@ -28,6 +35,16 @@ export const EXAM_PHASE_LABELS: Record<ExamPhase, string> = {
   SCHEDULED: '已发布 · 未开始',
   ONGOING: '进行中',
   ENDED: '已结束',
+}
+
+export const ATTEMPT_STATUS_LABELS: Record<AttemptStatus, string> = {
+  IN_PROGRESS: '进行中',
+  SUBMITTED: '已提交',
+}
+
+export const SUBMIT_REASON_LABELS: Record<SubmitReason, string> = {
+  MANUAL: '手动提交',
+  TIMEOUT: '超时交卷',
 }
 
 export function formatDateTime(value: string): string {

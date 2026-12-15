@@ -3,10 +3,10 @@
 一个用于展示独立全栈交付能力的在线考试系统：管理员建账号，教师建题库/组卷/发布，学生在服务端计时下作答并自动保存，提交幂等、超时自动交卷、客观题自动判分，教师查看统计。
 
 **技术栈**：Spring Boot 3.5.16 + Java 21（Spring Security 会话认证 + CSRF）、React 19 + TypeScript + Vite、PostgreSQL 16（Flyway）。
-**当前阶段**：**M4 组卷、发布与快照（已完成）**。下一步：M5 作答会话与自动保存。
+**当前阶段**：**M5 作答会话与自动保存（已完成）**。下一步：M6 提交、超时与判分。
 
 - 设计文档：[docs/design.md](docs/design.md)（范围、关键取舍、数据模型、接口清单、页面流程、测试策略、里程碑）
-- 里程碑：M0 设计 → M1 骨架 → M2 登录/账号 → M3 题库 → **M4 组卷发布** → M5 作答会话/自动保存 → M6 提交/超时/判分 → M7 成绩/统计 → M8 部署/交付
+- 里程碑：M0 设计 → M1 骨架 → M2 登录/账号 → M3 题库 → M4 组卷发布 → **M5 作答会话/自动保存** → M6 提交/超时/判分 → M7 成绩/统计 → M8 部署/交付
 
 ## 已交付
 
@@ -28,7 +28,7 @@
 - 管理员用户管理：分页列表、关键字/角色/状态筛选、新建、改显示名/角色/状态、重置密码
 - 账号保护：不能停用或降级自己（`CANNOT_MODIFY_SELF`）；不能移除最后一个启用的管理员（`LAST_ADMIN`）；响应不包含密码哈希
 - 前端：登录页、AuthContext、路由守卫、角色导航、管理员用户管理页（筛选、分页、新建/编辑/重置密码弹窗）
-- 前端入口是 `/login`；登录后按角色跳转：管理员 → `/admin/users`，教师 → `/teacher/exams`，学生 → `/student/exams`（M5–M7 占位）
+- 前端入口是 `/login`；登录后按角色跳转：管理员 → `/admin/users`，教师 → `/teacher/exams`，学生 → `/student/exams`
 
 ### M3：题库
 
@@ -49,6 +49,15 @@
 - 前端：教师“考试”列表（筛选、分页、删除确认）；新建考试页；草稿编辑页（元数据、从题库搜索/筛选添加题目、分值、排序、移除、发布确认）；发布前自动保存已改动的元数据；发布后只读并显示“查看统计”（M7 统计占位）
 - 时间按浏览器本地时区输入和显示，前端转换为 UTC ISO 字符串发送
 
+### M5：作答会话与自动保存
+
+- `V5__create_attempt_tables.sql`：`exam_attempt`（每场考试每名学生唯一）、`attempt_answer_option`；状态与提交字段一致性约束、`(option_id, exam_question_id)` 复合外键
+- 学生考试 API：已发布考试分页列表（按开始时间倒序，带阶段、题数、总分、`myAttempt`）；开始/取回作答（幂等、时间窗校验、`deadlineAt = min(now + duration, endAt)`）；读取作答状态（不含正确项和解析）；保存/替换/清空单题选择
+- 并发与归属：开始作答时锁定考试行，保存答案时锁定作答行；学生只能读写本人的作答，访问他人作答应返回 404；`/api/student/**`、`/api/attempts/**` 与开始作答的精确路径只允许 STUDENT
+- 服务端截止校验：截止后的保存请求返回 409 `EXAM_TIME_UP` 且不写入；TIMEOUT 结算与自动交卷在 M6 实现
+- 前端：“我的考试”列表（阶段、本人作答状态、开始前确认）；作答页（吸顶倒计时、已保存/保存中/保存失败、题号导航、按题型单选/多选）；自动保存队列（500ms 合并、同一题只保留最新值、串行发送、网络失败退避重试、4xx 停止重试）；用保存响应的 `serverTime` 校正倒计时；刷新后从服务端恢复已保存选择
+- 倒计时归零时禁用输入并提示时间到；提交、判分与成绩页在 M6/M7 实现
+
 ## 目录结构
 
 ```text
@@ -59,15 +68,17 @@
 │  │  ├─ user/                      用户实体、管理员用户管理与初始管理员
 │  │  ├─ question/                  题库实体、校验、CRUD 与教师归属
 │  │  ├─ exam/                      考试/试卷快照实体、组卷、发布与阶段推导
+│  │  ├─ attempt/                   作答会话、答案保存与学生考试接口
 │  │  ├─ config/                    SecurityConfig、嵌入式 PG、属性配置
 │  │  ├─ common/                    ProblemDetail 错误、分页、ApiException
 │  │  └─ health/                    /api/health
 │  ├─ src/main/resources/           application*.yml、Flyway 迁移
 │  └─ src/test/                     集成测试与单元测试
 ├─ frontend/                        React + TypeScript + Vite
-│  ├─ src/api/                      请求封装、CSRF、认证/管理员/题库/考试 API
+│  ├─ src/api/                      请求封装、CSRF、认证/管理员/题库/考试/作答 API
 │  ├─ src/auth/                     AuthContext、路由守卫、角色跳转
-│  ├─ src/pages/                    登录页、管理员用户管理页、教师题库与考试页、占位页
+│  ├─ src/attempt/                  useCountdown、useAutoSave
+│  ├─ src/pages/                    登录页、管理员用户管理页、教师题库与考试页、学生考试与作答页
 │  ├─ src/components/               AppLayout、Modal、PageShell 等
 │  └─ vitest.config.ts
 ├─ docs/design.md
@@ -119,7 +130,7 @@ cd backend
 ```
 
 - `local` profile 启动嵌入式 PostgreSQL 16，首次运行会解压数据库二进制并初始化到 `backend/.data/postgres`，之后复用。删除 `backend/.data` 可以重置本地数据库（包括初始管理员）。
-- Flyway 会自动执行 V2–V4 迁移并创建初始管理员。
+- Flyway 会自动执行 V2–V5 迁移并创建初始管理员。
 - 健康检查：`GET http://localhost:8080/api/health` → `{"status":"UP","db":"UP"}`。
 - 不指定 profile 时使用 `application.yml` 中的外部 PostgreSQL 和数据源环境变量；本地开发请显式使用 `local`。
 
@@ -133,7 +144,7 @@ npm run dev
 
 访问 http://localhost:5173 。Vite 会把 `/api` 代理到 `http://localhost:8080`；代理目标可用进程环境变量 `VITE_API_PROXY_TARGET` 覆盖。
 
-用 `.env` 里的管理员账号登录后会进入用户管理页，可以创建教师/学生账号、停用账号或重置密码。教师登录后可以进入“题库”和“考试”：创建考试草稿、从题库加题组卷、调整分值和顺序、发布；发布后考试只读。学生页仍是 M5–M7 的占位页。
+用 `.env` 里的管理员账号登录后会进入用户管理页，可以创建教师/学生账号、停用账号或重置密码。教师登录后可以进入“题库”和“考试”：创建考试草稿、从题库加题组卷、调整分值和顺序、发布；发布后考试只读。学生登录后进入“我的考试”，可开始正在进行的考试并自动保存答案；提交、判分与成绩在 M6/M7 实现。
 
 ## 测试与检查
 
@@ -153,13 +164,13 @@ npm run build
 - 后端测试使用真实 PostgreSQL 16 + Flyway，不使用 H2。测试数据目录在 `backend/target/embedded-pg/` 下，每次运行使用独立随机目录；`.\mvnw.cmd clean` 可清理。
 - 后端测试走真实 CSRF cookie/header 流程和真实登录会话，不使用 `.with(csrf())` 或伪造用户绕过安全链。
 - 前端测试默认使用 Vitest worker threads，避免部分受限环境阻止子进程 fork。
-- 当前测试数量：后端 37，前端 39（11 个测试文件）。
+- 当前测试数量：后端 45，前端 48（15 个测试文件）。
 
 ### 验证记录（2026-12-15）
 
-- 后端 `verify`：37/37 通过，其中 M4 考试集成测试 8 个（元数据与列表、组卷快照、校验、排序/分值/移除、发布冻结、归属与角色、来源删除、阶段推导）
-- 前端 `npm test`：39/39 通过（11 个测试文件，其中 M4 考试相关 10 个）；`npm run typecheck`、`npm run lint`、`npm run build` 通过
-- M2 阶段已用打包后的后端 jar + 临时嵌入式 PG 做过真实登录/管理接口冒烟；M3/M4 接口通过真实登录会话 + CSRF + PostgreSQL 集成测试验证
+- 后端 `verify`：45/45 通过，其中 M5 作答集成测试 8 个（发布列表、开始幂等与不泄题、时间窗、截止时间取 min、保存/替换/清空、参数校验、超时拒绝、归属与角色）
+- 前端 `npm test`：48/48 通过（15 个测试文件，其中 M5 相关 9 个：倒计时/自动保存 hook、学生考试列表、作答页）；`npm run typecheck`、`npm run lint`、`npm run build` 通过
+- M2 阶段已用打包后的后端 jar + 临时嵌入式 PG 做过真实登录/管理接口冒烟；M3–M5 接口通过真实登录会话 + CSRF + PostgreSQL 集成测试验证
 - 完整浏览器端点击流程（真实后端 + Vite + 浏览器）将在 M8 的 Playwright E2E 中覆盖
 
 ## 安全与已知限制
@@ -171,8 +182,10 @@ npm run build
 - **已知限制**：管理员停用账号或修改角色后，用户已有的会话不会立即失效或刷新权限，直到其登出或会话过期；这是 M2 的记录在案的取舍，后续可用 SessionRegistry 强制下线解决。
 - 暂无登录限流、验证码、自助找回密码；忘记密码需要管理员重置。
 - 题库目前只支持纯文本题干/选项/解析，不支持图片、富文本、公式和批量导入导出。
-- 发布不可撤销；草稿可以删除，已发布考试只能查看和等待 M7 的统计页；目前没有班级/名单分配，所有已发布考试将对所有启用学生可见（M5 实现）。
+- 发布不可撤销；草稿可以删除，已发布考试只能查看和等待 M7 的统计页；目前没有班级/名单分配，所有已发布考试将对所有启用学生可见（M5 已实现）。
 - “查看统计”目前进入 M7 占位页；考试时间按浏览器本地时区输入，前端转换为 UTC 保存。
+- M5 还没有“提交”按钮、成绩页、判分、TIMEOUT 自动结算和定时任务：倒计时归零后作答页会禁用输入并提示时间到，截止后的保存请求返回 409 `EXAM_TIME_UP`；这些将在 M6/M7 继续完成。
+- 学生考试列表不会自动轮询阶段变化（例如“未开始”变为“进行中”），需要手动刷新；作答页的倒计时会根据服务端时间校正，刷新后从服务端恢复已保存选择。
 - 受限沙箱（如 DSH 的低完整性沙箱）里启动嵌入式 PostgreSQL 可能报 `pg_ctl: could not create restricted token: error code 87`；请在普通终端运行，或给该命令完全权限。
 
 ## 常见问题
@@ -188,7 +201,7 @@ npm run build
   - Maven Wrapper 下载 Maven 发行版时，可设置 `MVNW_REPOURL=https://maven.aliyun.com/repository/public`
 - **后端嵌入式 PostgreSQL 二进制**：当前覆盖 Windows amd64 与 Linux amd64；其他平台需要补充对应依赖或用 Docker。
 
-## 接口速览（M2–M4）
+## 接口速览（M2–M5）
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
@@ -215,6 +228,10 @@ npm run build
 | PUT | `/api/exams/{id}/questions/order` | TEACHER 本人 | 重新排序（必须是全部题目的排列） |
 | DELETE | `/api/exams/{id}/questions/{examQuestionId}` | TEACHER 本人 | 从草稿试卷移除题目 |
 | POST | `/api/exams/{id}/publish` | TEACHER 本人 | 校验并发布；校验失败返回 400/409 |
+| GET | `/api/student/exams` | STUDENT | 所有已发布考试分页列表，含阶段与本人 `myAttempt` |
+| POST | `/api/exams/{examId}/attempts` | STUDENT | 开始或取回本人作答（幂等） |
+| GET | `/api/attempts/{attemptId}` | STUDENT 本人 | 作答状态、题目与已保存选择（不含正确项/解析） |
+| PUT | `/api/attempts/{attemptId}/answers/{examQuestionId}` | STUDENT 本人 | 替换/清空单题选择；超时返回 409 |
 
 完整清单与字段约定见 [docs/design.md](docs/design.md) 第 5 节。
 

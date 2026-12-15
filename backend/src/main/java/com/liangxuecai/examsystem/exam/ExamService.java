@@ -339,17 +339,7 @@ public class ExamService {
     }
 
     private ExamPhase phaseOf(Exam exam) {
-        if (exam.getStatus() == ExamStatus.DRAFT) {
-            return ExamPhase.DRAFT;
-        }
-        Instant now = Instant.now(clock);
-        if (now.isBefore(exam.getStartAt())) {
-            return ExamPhase.SCHEDULED;
-        }
-        if (now.isBefore(exam.getEndAt())) {
-            return ExamPhase.ONGOING;
-        }
-        return ExamPhase.ENDED;
+        return ExamPhases.phaseOf(exam, Instant.now(clock));
     }
 
     private Specification<Exam> specification(Long ownerId, ExamStatus status, String keyword) {

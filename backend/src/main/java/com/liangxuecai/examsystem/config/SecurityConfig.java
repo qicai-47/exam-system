@@ -8,6 +8,7 @@ import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
@@ -80,6 +81,9 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/health", "/api/auth/csrf", "/api/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/student/**").hasRole("STUDENT")
+                        .requestMatchers("/api/attempts/**").hasRole("STUDENT")
+                        .requestMatchers(HttpMethod.POST, "/api/exams/*/attempts").hasRole("STUDENT")
                         .requestMatchers("/api/questions/**").hasRole("TEACHER")
                         .requestMatchers("/api/exams/**").hasRole("TEACHER")
                         .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()

@@ -14,6 +14,8 @@ import { QuestionEditorPage } from './pages/teacher/QuestionEditorPage'
 import { ExamCreatePage } from './pages/teacher/ExamCreatePage'
 import { ExamEditorPage } from './pages/teacher/ExamEditorPage'
 import { TeacherExamsPage } from './pages/teacher/TeacherExamsPage'
+import { AttemptPage } from './pages/student/AttemptPage'
+import { StudentExamsPage } from './pages/student/StudentExamsPage'
 
 function RoleHomeRedirect() {
   const { user } = useAuth()
@@ -55,16 +57,8 @@ export function AppRoutes() {
             />
           </Route>
           <Route element={<RequireRole roles={['STUDENT']} />}>
-            <Route
-              path="/student/exams"
-              element={
-                <PlaceholderPage
-                  title="我的考试"
-                  milestone="M5–M7"
-                  description="考试列表、作答与成绩将在 M5–M7 完成。"
-                />
-              }
-            />
+            <Route path="/student/exams" element={<StudentExamsPage />} />
+            <Route path="/student/attempts/:attemptId" element={<AttemptPage />} />
           </Route>
         </Route>
       </Route>

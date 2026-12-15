@@ -92,3 +92,81 @@ export interface ExamInput {
   endAt: string
   passScore: number | null
 }
+
+export type AttemptStatus = 'IN_PROGRESS' | 'SUBMITTED'
+
+export type SubmitReason = 'MANUAL' | 'TIMEOUT'
+
+export interface StudentAttemptSummary {
+  id: number
+  status: AttemptStatus
+  deadlineAt: string
+  submittedAt: string | null
+  score: number | null
+  maxScore: number | null
+  submitReason: SubmitReason | null
+}
+
+export interface StudentExam {
+  id: number
+  title: string
+  description: string | null
+  durationMinutes: number
+  startAt: string
+  endAt: string
+  passScore: number | null
+  phase: ExamPhase
+  questionCount: number
+  totalScore: number
+  myAttempt: StudentAttemptSummary | null
+}
+
+export interface AttemptStartResponse {
+  attemptId: number
+  examId: number
+  examTitle: string
+  status: AttemptStatus
+  startedAt: string
+  deadlineAt: string
+  serverTime: string
+}
+
+export interface AttemptOption {
+  id: number
+  optionKey: string
+  content: string
+  order: number
+}
+
+export interface AttemptQuestion {
+  examQuestionId: number
+  order: number
+  type: QuestionType
+  stem: string
+  score: number
+  options: AttemptOption[]
+}
+
+export interface AttemptAnswer {
+  examQuestionId: number
+  selectedOptionIds: number[]
+}
+
+export interface AttemptState {
+  attemptId: number
+  examId: number
+  examTitle: string
+  status: AttemptStatus
+  startedAt: string
+  deadlineAt: string
+  serverTime: string
+  questions: AttemptQuestion[]
+  answers: AttemptAnswer[]
+}
+
+export interface SaveAnswerResponse {
+  examQuestionId: number
+  selectedOptionIds: number[]
+  savedAt: string
+  serverTime: string
+}

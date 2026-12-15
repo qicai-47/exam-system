@@ -1362,3 +1362,248 @@ p {
     padding-right: 16px;
   }
 }
+
+/* ---------- student exams / attempt ---------- */
+
+.exam-list-title {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.student-attempt-cell {
+  max-width: 260px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.table-actions .button.table-action-button {
+  padding: 6px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.start-notice {
+  margin: 10px 0 14px;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.attempt-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  padding: 16px 20px;
+}
+
+.attempt-title h1 {
+  margin: 0;
+  font-size: clamp(20px, 2.4vw, 26px);
+}
+
+.attempt-title .eyebrow {
+  margin-bottom: 4px;
+}
+
+.attempt-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.attempt-countdown-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.attempt-countdown {
+  color: var(--text);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.attempt-deadline {
+  font-size: 12px;
+}
+
+.save-status {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.save-status-error {
+  color: var(--danger);
+}
+
+.attempt-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.attempt-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.attempt-nav h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.attempt-nav-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.attempt-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.attempt-nav-item:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+
+.attempt-nav-item-answered {
+  border-color: #b2ccff;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.attempt-nav .hint {
+  margin: 0;
+}
+
+.attempt-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.attempt-question {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-margin-top: 130px;
+}
+
+.attempt-question-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.attempt-question-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.attempt-stem {
+  margin: 2px 0 4px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.attempt-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.attempt-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.attempt-option-selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.attempt-option input {
+  flex: 0 0 auto;
+  width: auto;
+  accent-color: var(--primary);
+}
+
+.attempt-option-key {
+  flex: 0 0 auto;
+  min-width: 20px;
+  font-weight: 700;
+}
+
+.attempt-option-content {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.attempt-save-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .attempt-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .attempt-nav-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .attempt-topbar {
+    padding: 14px 16px;
+  }
+
+  .attempt-nav-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .attempt-status {
+    width: 100%;
+  }
+}
