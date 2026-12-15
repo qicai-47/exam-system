@@ -99,6 +99,17 @@ export function StudentExamsPage() {
   }
 
   function attemptAction(exam: StudentExam) {
+    if (exam.myAttempt?.status === 'SUBMITTED') {
+      return (
+        <Link
+          className="button table-action-button"
+          to={`/student/attempts/${exam.myAttempt.id}/result`}
+          aria-label={`查看成绩：${exam.title}`}
+        >
+          查看成绩
+        </Link>
+      )
+    }
     if (exam.phase === 'ONGOING') {
       if (!exam.myAttempt) {
         return (
@@ -123,12 +134,23 @@ export function StudentExamsPage() {
           </Link>
         )
       }
-      return <span className="muted">已提交</span>
+      return null
     }
     if (exam.phase === 'SCHEDULED') {
       return <span className="muted">未开始</span>
     }
     if (exam.phase === 'ENDED') {
+      if (exam.myAttempt) {
+        return (
+          <Link
+            className="button table-action-button"
+            to={`/student/attempts/${exam.myAttempt.id}/result`}
+            aria-label={`查看成绩：${exam.title}`}
+          >
+            查看成绩
+          </Link>
+        )
+      }
       return <span className="muted">已结束</span>
     }
     return null

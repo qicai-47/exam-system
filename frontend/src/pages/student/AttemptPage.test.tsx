@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../api/client'
 import { getAttempt, saveAttemptAnswer, submitAttempt } from '../../api/attempts'
 import type { AttemptState, SubmitAttemptResponse } from '../../api/types'
 import { AttemptPage } from './AttemptPage'
@@ -52,15 +53,34 @@ function makeAttemptState(overrides: Partial<AttemptState> = {}): AttemptState {
   }
 }
 
+function ResultMarker() {
+  const { attemptId } = useParams()
+  return <div>result page {attemptId}</div>
+}
+
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/student/attempts/41']}>
       <Routes>
         <Route path="/student/attempts/:attemptId" element={<AttemptPage />} />
+        <Route path="/student/attempts/:attemptId/result" element={<ResultMarker />} />
         <Route path="/student/exams" element={<div>student exams page</div>} />
       </Routes>
     </MemoryRouter>,
   )
+}
+
+function submittedResult(overrides: Partial<SubmitAttemptResponse> = {}): SubmitAttemptResponse {
+  const now = Date.now()
+  return {
+    attemptId: 41,
+    status: 'SUBMITTED' as const,
+    score: 5,
+    maxScore: 15,
+    submittedAt: new Date(now).toISOString(),
+    submitReason: 'MANUAL',
+    ...overrides,
+  }
 }
 
 describe('AttemptPage', () => {
@@ -96,18 +116,11 @@ describe('AttemptPage', () => {
     expect(screen.getByText('已作答 1 / 2')).toBeInTheDocument()
   })
 
-  it('submits the full current snapshot after confirmation and shows the score', async () => {
+  it('submits the full current snapshot after confirmation and goes to the result page', async () => {
     const actor = userEvent.setup()
     const attempt = makeAttemptState()
     getAttemptMock.mockResolvedValue(attempt)
-    submitAttemptMock.mockResolvedValue({
-      attemptId: 41,
-      status: 'SUBMITTED',
-      score: 5,
-      maxScore: 15,
-      submittedAt: attempt.serverTime,
-      submitReason: 'MANUAL',
-    })
+    submitAttemptMock.mockResolvedValue(submittedResult())
     renderPage()
     await screen.findByRole('heading', { name: 'M5 作答测试' })
 
@@ -120,9 +133,7 @@ describe('AttemptPage', () => {
       { examQuestionId: 101, selectedOptionIds: [1002] },
       { examQuestionId: 102, selectedOptionIds: [] },
     ])
-    expect(await screen.findByRole('heading', { name: '本次作答已提交' })).toBeInTheDocument()
-    expect(screen.getByText('5 / 15')).toBeInTheDocument()
-    expect(screen.getByText('手动提交')).toBeInTheDocument()
+    expect(await screen.findByText('result page 41')).toBeInTheDocument()
   })
 
   it('auto-submits once when the deadline has passed', async () => {
@@ -132,15 +143,9 @@ describe('AttemptPage', () => {
       answers: [],
     })
     getAttemptMock.mockResolvedValue(attempt)
-    const timeoutResult: SubmitAttemptResponse = {
-      attemptId: 41,
-      status: 'SUBMITTED',
-      score: 0,
-      maxScore: 15,
-      submittedAt: attempt.deadlineAt,
-      submitReason: 'TIMEOUT',
-    }
-    submitAttemptMock.mockResolvedValue(timeoutResult)
+    submitAttemptMock.mockResolvedValue(
+      submittedResult({ score: 0, submittedAt: attempt.deadlineAt, submitReason: 'TIMEOUT' }),
+    )
     renderPage()
 
     await waitFor(() => expect(submitAttemptMock).toHaveBeenCalledTimes(1))
@@ -148,10 +153,7 @@ describe('AttemptPage', () => {
       { examQuestionId: 101, selectedOptionIds: [] },
       { examQuestionId: 102, selectedOptionIds: [] },
     ])
-    expect(
-      await screen.findByRole('heading', { name: '考试时间已到，已自动交卷' }),
-    ).toBeInTheDocument()
-    expect(screen.getByText('超时交卷')).toBeInTheDocument()
+    expect(await screen.findByText('result page 41')).toBeInTheDocument()
     expect(submitAttemptMock).toHaveBeenCalledTimes(1)
   })
 
@@ -168,5 +170,14 @@ describe('AttemptPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('交卷失败')
     expect(screen.getByRole('button', { name: '重试交卷' })).toBeInTheDocument()
+  })
+
+  it('redirects to the result page when the attempt is already submitted', async () => {
+    getAttemptMock.mockRejectedValue(
+      new ApiError('本次作答已提交', 409, 'ATTEMPT_ALREADY_SUBMITTED'),
+    )
+    renderPage()
+
+    expect(await screen.findByText('result page 41')).toBeInTheDocument()
   })
 })

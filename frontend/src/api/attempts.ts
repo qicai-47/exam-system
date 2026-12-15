@@ -1,11 +1,12 @@
 import type {
+  AttemptAnswer,
+  AttemptResult,
   AttemptStartResponse,
   AttemptState,
   PageResponse,
   SaveAnswerResponse,
   StudentExam,
   SubmitAttemptResponse,
-  AttemptAnswer,
 } from './types'
 import { apiFetch } from './client'
 
@@ -52,4 +53,8 @@ export function submitAttempt(
     method: 'POST',
     body: JSON.stringify({ answers }),
   })
+}
+
+export function getAttemptResult(attemptId: number): Promise<AttemptResult> {
+  return apiFetch<AttemptResult>(`/attempts/${attemptId}/result`)
 }

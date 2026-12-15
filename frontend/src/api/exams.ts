@@ -2,9 +2,11 @@ import type {
   ExamDetail,
   ExamInput,
   ExamQuestion,
+  ExamStats,
   ExamStatus,
   ExamSummary,
   PageResponse,
+  TeacherAttempt,
 } from './types'
 import { apiFetch } from './client'
 
@@ -18,6 +20,11 @@ export interface ExamQuery {
 export interface AddExamQuestionInput {
   questionId: number
   score: number
+}
+
+export interface ExamAttemptQuery {
+  page?: number
+  size?: number
 }
 
 function toQuery(params: ExamQuery): string {
@@ -88,4 +95,18 @@ export function removeExamQuestion(examId: number, examQuestionId: number): Prom
 
 export function publishExam(examId: number): Promise<ExamDetail> {
   return apiFetch<ExamDetail>(`/exams/${examId}/publish`, { method: 'POST' })
+}
+
+export function listExamAttempts(
+  examId: number,
+  params: ExamAttemptQuery = {},
+): Promise<PageResponse<TeacherAttempt>> {
+  const search = new URLSearchParams()
+  search.set('page', String(params.page ?? 0))
+  search.set('size', String(params.size ?? 20))
+  return apiFetch<PageResponse<TeacherAttempt>>(`/exams/${examId}/attempts?${search.toString()}`)
+}
+
+export function getExamStats(examId: number): Promise<ExamStats> {
+  return apiFetch<ExamStats>(`/exams/${examId}/stats`)
 }

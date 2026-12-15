@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -602,6 +603,321 @@ class AttemptIntegrationTests extends ApiTestSupport {
         assertThat(active.getScore()).isNull();
     }
 
+    @Test
+    void resultShowsScoreBeforeEndAndReviewOnlyAfterExamEnds() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m7.result.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExamWithThreeTypes(teacher, teacherCsrf, "M7 result",
+                now.minusSeconds(3600), now.plusSeconds(7200), 60, 10);
+        StudentSession excellent = newStudent("m7.result.excellent");
+        CsrfPair excellentCsrf = fetchCsrf();
+        long attemptId = startAttempt(excellent.login(), excellentCsrf, examId);
+        String stateBody = attemptState(excellent.login(), attemptId);
+        submitAttempt(excellent.login(), excellentCsrf, attemptId, correctAnswers(stateBody))
+                .andExpect(status().isOk());
+
+        MvcResult beforeEnd = getAs(excellent.login().session(),
+                "/api/attempts/" + attemptId + "/result")
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode result = objectMapper.readTree(bodyOf(beforeEnd));
+        assertThat(result.get("score").decimalValue()).isEqualByComparingTo("20.00");
+        assertThat(result.get("maxScore").decimalValue()).isEqualByComparingTo("20.00");
+        assertThat(result.get("passScore").decimalValue()).isEqualByComparingTo("10.00");
+        assertThat(result.get("passed").asBoolean()).isTrue();
+        assertThat(result.get("submitReason").asText()).isEqualTo("MANUAL");
+        assertThat(result.get("reviewAvailable").asBoolean()).isFalse();
+        assertThat(result.get("review").isNull()).isTrue();
+        assertThat(bodyOf(beforeEnd)).doesNotContain("correctOptionIds", "explanation", "isCorrect");
+
+        StudentSession pending = newStudent("m7.result.pending");
+        CsrfPair pendingCsrf = fetchCsrf();
+        long pendingAttempt = startAttempt(pending.login(), pendingCsrf, examId);
+        getAs(pending.login().session(), "/api/attempts/" + pendingAttempt + "/result")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTEMPT_NOT_SUBMITTED"));
+        getAs(pending.login().session(), "/api/attempts/" + attemptId + "/result")
+                .andExpect(status().isNotFound());
+        getAs(teacher.session(), "/api/attempts/" + attemptId + "/result")
+                .andExpect(status().isForbidden());
+
+        Exam exam = examRepository.findById(examId).orElseThrow();
+        exam.setEndAt(now.minusSeconds(1));
+        examRepository.saveAndFlush(exam);
+
+        MvcResult afterEnd = getAs(excellent.login().session(),
+                "/api/attempts/" + attemptId + "/result")
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode ended = objectMapper.readTree(bodyOf(afterEnd));
+        assertThat(ended.get("reviewAvailable").asBoolean()).isTrue();
+        JsonNode review = ended.get("review");
+        assertThat(review.size()).isEqualTo(3);
+        assertThat(review.get(0).get("type").asText()).isEqualTo("SINGLE_CHOICE");
+        assertThat(review.get(0).get("earnedScore").decimalValue()).isEqualByComparingTo("5.00");
+        assertThat(review.get(0).get("selectedOptionIds").size()).isEqualTo(1);
+        assertThat(review.get(0).get("correctOptionIds").size()).isEqualTo(1);
+        assertThat(review.get(0).get("selectedOptionIds").get(0).asLong())
+                .isEqualTo(review.get(0).get("correctOptionIds").get(0).asLong());
+        assertThat(review.get(0).get("options").get(0).get("isCorrect").asBoolean()).isTrue();
+        assertThat(review.get(0).get("explanation").asText()).isEqualTo("M5 bank explanation");
+        assertThat(review.get(1).get("type").asText()).isEqualTo("MULTIPLE_CHOICE");
+        assertThat(review.get(1).get("earnedScore").decimalValue()).isEqualByComparingTo("10.00");
+        assertThat(review.get(1).get("selectedOptionIds").size()).isEqualTo(2);
+        assertThat(review.get(1).get("correctOptionIds").size()).isEqualTo(2);
+        assertThat(review.get(2).get("type").asText()).isEqualTo("TRUE_FALSE");
+        assertThat(review.get(2).get("earnedScore").decimalValue()).isEqualByComparingTo("5.00");
+    }
+
+    @Test
+    void resultLazilySettlesTimedOutAttemptAndAllowsNullPassScore() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m7.result.timeout.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExam(teacher, teacherCsrf, "M7 timeout result",
+                now.minusSeconds(7200), now.plusSeconds(7200), 60);
+        StudentSession student = newStudent("m7.result.timeout.student");
+        AttemptFixture fixture = createExpiredAttemptWithCorrectAnswers(teacher, examId, student, now);
+
+        MvcResult response = getAs(student.login().session(),
+                "/api/attempts/" + fixture.attemptId() + "/result")
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode result = objectMapper.readTree(bodyOf(response));
+        assertThat(result.get("score").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(result.get("maxScore").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(result.get("passed").isNull()).isTrue();
+        assertThat(result.get("submitReason").asText()).isEqualTo("TIMEOUT");
+        assertThat(result.get("reviewAvailable").asBoolean()).isFalse();
+        assertThat(result.get("review").isNull()).isTrue();
+        ExamAttempt settled = examAttemptRepository.findById(fixture.attemptId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
+        assertThat(settled.getSubmitReason()).isEqualTo(SubmitReason.TIMEOUT);
+        assertThat(settled.getSubmittedAt()).isEqualTo(fixture.deadlineAt());
+    }
+
+    @Test
+    void teacherAttemptListPaginatesSortsAndLazilySettlesExpiredAttempts() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m7.list.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExam(teacher, teacherCsrf, "M7 list",
+                now.minusSeconds(7200), now.plusSeconds(7200), 60);
+        StudentSession submittedStudent = newStudent("m7.list.submitted");
+        CsrfPair submittedCsrf = fetchCsrf();
+        long submittedAttemptId = startAttempt(submittedStudent.login(), submittedCsrf, examId);
+        String submittedState = attemptState(submittedStudent.login(), submittedAttemptId);
+        submitAttempt(submittedStudent.login(), submittedCsrf, submittedAttemptId,
+                correctAnswers(submittedState))
+                .andExpect(status().isOk());
+        StudentSession activeStudent = newStudent("m7.list.active");
+        CsrfPair activeCsrf = fetchCsrf();
+        startAttempt(activeStudent.login(), activeCsrf, examId);
+        StudentSession expiredStudent = newStudent("m7.list.expired");
+        AttemptFixture fixture = createExpiredAttemptWithCorrectAnswers(
+                teacher, examId, expiredStudent, now);
+
+        JsonNode firstPage = objectMapper.readTree(getAs(teacher.session(),
+                "/api/exams/" + examId + "/attempts?page=0&size=2")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(firstPage.get("total").asLong()).isEqualTo(3);
+        assertThat(firstPage.get("page").asInt()).isZero();
+        assertThat(firstPage.get("size").asInt()).isEqualTo(2);
+        assertThat(firstPage.get("items").size()).isEqualTo(2);
+        JsonNode first = firstPage.get("items").get(0);
+        assertThat(first.get("username").asText()).isEqualTo("m7.list.submitted");
+        assertThat(first.get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(first.get("submitReason").asText()).isEqualTo("MANUAL");
+        assertThat(first.get("score").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(first.get("maxScore").decimalValue()).isEqualByComparingTo("15.00");
+        JsonNode second = firstPage.get("items").get(1);
+        assertThat(second.get("username").asText()).isEqualTo("m7.list.expired");
+        assertThat(second.get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(second.get("submitReason").asText()).isEqualTo("TIMEOUT");
+        assertThat(second.get("score").decimalValue()).isEqualByComparingTo("15.00");
+
+        JsonNode secondPage = objectMapper.readTree(getAs(teacher.session(),
+                "/api/exams/" + examId + "/attempts?page=1&size=2")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(secondPage.get("items").size()).isEqualTo(1);
+        JsonNode active = secondPage.get("items").get(0);
+        assertThat(active.get("username").asText()).isEqualTo("m7.list.active");
+        assertThat(active.get("status").asText()).isEqualTo("IN_PROGRESS");
+        assertThat(active.get("score").isNull()).isTrue();
+        assertThat(active.get("submittedAt").isNull()).isTrue();
+
+        ExamAttempt settled = examAttemptRepository.findById(fixture.attemptId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
+        assertThat(settled.getSubmitReason()).isEqualTo(SubmitReason.TIMEOUT);
+
+        long draftId = createExam(teacher, teacherCsrf, examMap("M7 draft",
+                now.plusSeconds(3600), now.plusSeconds(7200), 60, null));
+        getAs(teacher.session(), "/api/exams/" + draftId + "/attempts")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EXAM_NOT_PUBLISHED"));
+        getAs(teacher.session(), "/api/exams/" + draftId + "/stats")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EXAM_NOT_PUBLISHED"));
+        LoginResult otherTeacher = newTeacher("m7.list.otherteacher");
+        getAs(otherTeacher.session(), "/api/exams/" + examId + "/attempts")
+                .andExpect(status().isNotFound());
+        getAs(otherTeacher.session(), "/api/exams/" + examId + "/stats")
+                .andExpect(status().isNotFound());
+        getAs(submittedStudent.login().session(), "/api/exams/" + examId + "/attempts")
+                .andExpect(status().isForbidden());
+        getAs(submittedStudent.login().session(), "/api/exams/" + examId + "/stats")
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void teacherStatsAggregatesScoresPassRateDistributionAndQuestionAccuracy() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m7.stats.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createExam(teacher, teacherCsrf, examMap("M7 stats",
+                now.minusSeconds(7200), now.plusSeconds(7200), 60, 60));
+        List<String> questionScores = List.of("59.99", "0.01", "10", "20", "10");
+        for (int index = 0; index < questionScores.size(); index++) {
+            long questionId = createBankQuestion(teacher, teacherCsrf, "SINGLE_CHOICE",
+                    "M7 stats q" + (index + 1));
+            addQuestionToExam(teacher, teacherCsrf, examId, questionId,
+                    new BigDecimal(questionScores.get(index)));
+        }
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", teacherCsrf)
+                .andExpect(status().isOk());
+
+        List<List<Integer>> selectedQuestionIndexes = List.of(
+                List.of(0),
+                List.of(0, 1),
+                List.of(0, 2),
+                List.of(0, 1, 2, 3),
+                List.of(0, 1, 2, 3, 4));
+        for (int studentIndex = 0; studentIndex < selectedQuestionIndexes.size(); studentIndex++) {
+            StudentSession student = newStudent("m7.stats.student" + (studentIndex + 1));
+            CsrfPair studentCsrf = fetchCsrf();
+            long attemptId = startAttempt(student.login(), studentCsrf, examId);
+            JsonNode state = objectMapper.readTree(attemptState(student.login(), attemptId));
+            JsonNode questions = state.get("questions");
+            List<Map<String, Object>> answers = new ArrayList<>();
+            for (int questionIndex : selectedQuestionIndexes.get(studentIndex)) {
+                JsonNode question = questions.get(questionIndex);
+                answers.add(answerEntry(
+                        question.get("examQuestionId").asLong(),
+                        List.of(question.get("options").get(0).get("id").asLong())));
+            }
+            if (studentIndex == 0) {
+                JsonNode question = questions.get(1);
+                answers.add(answerEntry(
+                        question.get("examQuestionId").asLong(),
+                        List.of(question.get("options").get(1).get("id").asLong())));
+            }
+            submitAttempt(student.login(), studentCsrf, attemptId, answers)
+                    .andExpect(status().isOk());
+        }
+        StudentSession activeStudent = newStudent("m7.stats.active");
+        CsrfPair activeCsrf = fetchCsrf();
+        startAttempt(activeStudent.login(), activeCsrf, examId);
+
+        JsonNode stats = objectMapper.readTree(getAs(teacher.session(),
+                "/api/exams/" + examId + "/stats")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(stats.get("attemptCount").asInt()).isEqualTo(6);
+        assertThat(stats.get("submittedCount").asInt()).isEqualTo(5);
+        assertThat(stats.get("inProgressCount").asInt()).isEqualTo(1);
+        assertThat(stats.get("passScore").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(stats.get("averageScore").decimalValue()).isEqualByComparingTo("76.00");
+        assertThat(stats.get("highestScore").decimalValue()).isEqualByComparingTo("100.00");
+        assertThat(stats.get("lowestScore").decimalValue()).isEqualByComparingTo("59.99");
+        assertThat(stats.get("passRate").decimalValue()).isEqualByComparingTo("0.8000");
+
+        JsonNode distribution = stats.get("distribution");
+        assertThat(distribution.size()).isEqualTo(5);
+        assertDistribution(distribution.get(0), "0-59%", 1);
+        assertDistribution(distribution.get(1), "60-69%", 2);
+        assertDistribution(distribution.get(2), "70-79%", 0);
+        assertDistribution(distribution.get(3), "80-89%", 0);
+        assertDistribution(distribution.get(4), "90-100%", 2);
+
+        JsonNode questionStats = stats.get("questions");
+        assertThat(questionStats.size()).isEqualTo(5);
+        assertQuestionStats(questionStats.get(0), 5, 5, "1.0000");
+        assertQuestionStats(questionStats.get(1), 4, 3, "0.6000");
+        assertQuestionStats(questionStats.get(2), 3, 3, "0.6000");
+        assertQuestionStats(questionStats.get(3), 2, 2, "0.4000");
+        assertQuestionStats(questionStats.get(4), 1, 1, "0.2000");
+    }
+
+    @Test
+    void teacherStatsHandlesNoSubmissionsUnsetPassScoreAndLazySettlement() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        LoginResult teacher = newTeacher("m7.stats.empty.teacher");
+        CsrfPair teacherCsrf = fetchCsrf();
+        long examId = createPublishedExam(teacher, teacherCsrf, "M7 empty stats",
+                now.minusSeconds(7200), now.plusSeconds(7200), 60);
+
+        JsonNode empty = objectMapper.readTree(getAs(teacher.session(),
+                "/api/exams/" + examId + "/stats")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(empty.get("attemptCount").asInt()).isZero();
+        assertThat(empty.get("submittedCount").asInt()).isZero();
+        assertThat(empty.get("inProgressCount").asInt()).isZero();
+        assertThat(empty.get("passScore").isNull()).isTrue();
+        assertThat(empty.get("averageScore").isNull()).isTrue();
+        assertThat(empty.get("highestScore").isNull()).isTrue();
+        assertThat(empty.get("lowestScore").isNull()).isTrue();
+        assertThat(empty.get("passRate").isNull()).isTrue();
+        assertThat(empty.get("distribution").size()).isEqualTo(5);
+        for (JsonNode bucket : empty.get("distribution")) {
+            assertThat(bucket.get("count").asInt()).isZero();
+        }
+        assertThat(empty.get("questions").size()).isEqualTo(2);
+        for (JsonNode question : empty.get("questions")) {
+            assertThat(question.get("answeredCount").asInt()).isZero();
+            assertThat(question.get("correctCount").asInt()).isZero();
+            assertThat(question.get("accuracy").isNull()).isTrue();
+        }
+
+        StudentSession student = newStudent("m7.stats.timeout");
+        AttemptFixture fixture = createExpiredAttemptWithCorrectAnswers(
+                teacher, examId, student, now);
+        JsonNode afterSettlement = objectMapper.readTree(getAs(teacher.session(),
+                "/api/exams/" + examId + "/stats")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(afterSettlement.get("attemptCount").asInt()).isEqualTo(1);
+        assertThat(afterSettlement.get("submittedCount").asInt()).isEqualTo(1);
+        assertThat(afterSettlement.get("inProgressCount").asInt()).isZero();
+        assertThat(afterSettlement.get("passScore").isNull()).isTrue();
+        assertThat(afterSettlement.get("averageScore").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(afterSettlement.get("highestScore").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(afterSettlement.get("lowestScore").decimalValue()).isEqualByComparingTo("15.00");
+        assertThat(afterSettlement.get("passRate").isNull()).isTrue();
+        assertDistribution(afterSettlement.get("distribution").get(4), "90-100%", 1);
+        for (JsonNode question : afterSettlement.get("questions")) {
+            assertQuestionStats(question, 1, 1, "1.0000");
+        }
+        ExamAttempt settled = examAttemptRepository.findById(fixture.attemptId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
+        assertThat(settled.getSubmitReason()).isEqualTo(SubmitReason.TIMEOUT);
+    }
+
+    private void assertDistribution(JsonNode bucket, String label, int count) {
+        assertThat(bucket.get("label").asText()).isEqualTo(label);
+        assertThat(bucket.get("count").asInt()).isEqualTo(count);
+    }
+
+    private void assertQuestionStats(JsonNode question, int answeredCount, int correctCount,
+                                     String accuracy) {
+        assertThat(question.get("answeredCount").asInt()).isEqualTo(answeredCount);
+        assertThat(question.get("correctCount").asInt()).isEqualTo(correctCount);
+        assertThat(question.get("accuracy").decimalValue()).isEqualByComparingTo(accuracy);
+    }
+
     private LoginResult newTeacher(String username) throws Exception {
         createUser(username, username, "TeacherPass1!", UserRole.TEACHER, true);
         return login(username, "TeacherPass1!");
@@ -628,11 +944,17 @@ class AttemptIntegrationTests extends ApiTestSupport {
     private long createPublishedExamWithThreeTypes(LoginResult teacher, CsrfPair csrf, String title,
                                                    Instant startAt, Instant endAt,
                                                    int durationMinutes) throws Exception {
+        return createPublishedExamWithThreeTypes(teacher, csrf, title, startAt, endAt, durationMinutes, null);
+    }
+
+    private long createPublishedExamWithThreeTypes(LoginResult teacher, CsrfPair csrf, String title,
+                                                   Instant startAt, Instant endAt, int durationMinutes,
+                                                   Integer passScore) throws Exception {
         long singleId = createBankQuestion(teacher, csrf, "SINGLE_CHOICE", "M6QB single " + title);
         long multipleId = createBankQuestion(teacher, csrf, "MULTIPLE_CHOICE", "M6QB multiple " + title);
         long trueFalseId = createBankQuestion(teacher, csrf, "TRUE_FALSE", "M6QB truefalse " + title);
         long examId = createExam(teacher, csrf,
-                examMap(title, startAt, endAt, durationMinutes, null));
+                examMap(title, startAt, endAt, durationMinutes, passScore));
         addQuestionToExam(teacher, csrf, examId, singleId, 5);
         addQuestionToExam(teacher, csrf, examId, multipleId, 10);
         addQuestionToExam(teacher, csrf, examId, trueFalseId, 5);
@@ -701,6 +1023,11 @@ class AttemptIntegrationTests extends ApiTestSupport {
 
     private void addQuestionToExam(LoginResult teacher, CsrfPair csrf, long examId,
                                    long questionId, int score) throws Exception {
+        addQuestionToExam(teacher, csrf, examId, questionId, new java.math.BigDecimal(score));
+    }
+
+    private void addQuestionToExam(LoginResult teacher, CsrfPair csrf, long examId,
+                                   long questionId, java.math.BigDecimal score) throws Exception {
         sendJson(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/questions",
                         objectMapper.writeValueAsString(Map.of("questionId", questionId, "score", score)), csrf)
                 .andExpect(status().isCreated());
@@ -750,6 +1077,23 @@ class AttemptIntegrationTests extends ApiTestSupport {
         answer.put("examQuestionId", examQuestionId);
         answer.put("selectedOptionIds", selectedOptionIds);
         return answer;
+    }
+
+    private List<Map<String, Object>> correctAnswers(String stateBody) throws Exception {
+        JsonNode state = objectMapper.readTree(stateBody);
+        List<Map<String, Object>> answers = new ArrayList<>();
+        for (JsonNode question : state.get("questions")) {
+            List<Long> selected = new ArrayList<>();
+            if ("MULTIPLE_CHOICE".equals(question.get("type").asText())) {
+                for (JsonNode option : question.get("options")) {
+                    selected.add(option.get("id").asLong());
+                }
+            } else {
+                selected.add(question.get("options").get(0).get("id").asLong());
+            }
+            answers.add(answerEntry(question.get("examQuestionId").asLong(), selected));
+        }
+        return answers;
     }
 
     private AttemptFixture createExpiredAttemptWithCorrectAnswers(LoginResult teacher, long examId,

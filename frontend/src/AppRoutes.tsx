@@ -8,13 +8,14 @@ import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { ForbiddenPage } from './pages/ForbiddenPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
-import { PlaceholderPage } from './pages/PlaceholderPage'
 import { QuestionBankPage } from './pages/teacher/QuestionBankPage'
 import { QuestionEditorPage } from './pages/teacher/QuestionEditorPage'
 import { ExamCreatePage } from './pages/teacher/ExamCreatePage'
 import { ExamEditorPage } from './pages/teacher/ExamEditorPage'
+import { ExamStatsPage } from './pages/teacher/ExamStatsPage'
 import { TeacherExamsPage } from './pages/teacher/TeacherExamsPage'
 import { AttemptPage } from './pages/student/AttemptPage'
+import { AttemptResultPage } from './pages/student/AttemptResultPage'
 import { StudentExamsPage } from './pages/student/StudentExamsPage'
 
 function RoleHomeRedirect() {
@@ -45,20 +46,15 @@ export function AppRoutes() {
             <Route path="/teacher/exams" element={<TeacherExamsPage />} />
             <Route path="/teacher/exams/new" element={<ExamCreatePage />} />
             <Route path="/teacher/exams/:examId" element={<ExamEditorPage />} />
-            <Route
-              path="/teacher/exams/:examId/stats"
-              element={
-                <PlaceholderPage
-                  title="考试统计"
-                  milestone="M7"
-                  description="考试统计将在 M7 完成。"
-                />
-              }
-            />
+            <Route path="/teacher/exams/:examId/stats" element={<ExamStatsPage />} />
           </Route>
           <Route element={<RequireRole roles={['STUDENT']} />}>
             <Route path="/student/exams" element={<StudentExamsPage />} />
             <Route path="/student/attempts/:attemptId" element={<AttemptPage />} />
+            <Route
+              path="/student/attempts/:attemptId/result"
+              element={<AttemptResultPage />}
+            />
           </Route>
         </Route>
       </Route>

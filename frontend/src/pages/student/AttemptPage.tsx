@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ApiError } from '../../api/client'
 import { getAttempt } from '../../api/attempts'
 import type { AttemptState } from '../../api/types'
 import { FullPageLoading } from '../../components/FullPageLoading'
@@ -8,6 +9,7 @@ import { AttemptWorkspace } from './AttemptWorkspace'
 
 export function AttemptPage() {
   const { attemptId } = useParams<{ attemptId: string }>()
+  const navigate = useNavigate()
   const numericAttemptId = Number(attemptId)
   const invalidId =
     attemptId === undefined || !Number.isInteger(numericAttemptId) || numericAttemptId <= 0
@@ -29,9 +31,14 @@ export function AttemptPage() {
           setAttempt(loaded)
         }
       } catch (error) {
-        if (!cancelled) {
-          setLoadError(errorMessage(error))
+        if (cancelled) {
+          return
         }
+        if (error instanceof ApiError && error.code === 'ATTEMPT_ALREADY_SUBMITTED') {
+          navigate(`/student/attempts/${numericAttemptId}/result`, { replace: true })
+          return
+        }
+        setLoadError(errorMessage(error))
       } finally {
         if (!cancelled) {
           setLoading(false)
@@ -42,7 +49,7 @@ export function AttemptPage() {
     return () => {
       cancelled = true
     }
-  }, [numericAttemptId, invalidId])
+  }, [numericAttemptId, invalidId, navigate])
 
   if (loading) {
     return <FullPageLoading label="正在加载作答…" />

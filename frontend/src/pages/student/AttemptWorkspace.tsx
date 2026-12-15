@@ -1,18 +1,14 @@
 import { useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { saveAttemptAnswer, submitAttempt } from '../../api/attempts'
-import type { AttemptQuestion, AttemptState, SubmitAttemptResponse } from '../../api/types'
+import type { AttemptQuestion, AttemptState } from '../../api/types'
 import { useAutoSave } from '../../attempt/useAutoSave'
 import { useAutoSubmitOnExpiry } from '../../attempt/useAutoSubmitOnExpiry'
 import { useCountdown } from '../../attempt/useCountdown'
 import { Modal } from '../../components/Modal'
 import { errorMessage } from '../../ui/errors'
-import {
-  QUESTION_TYPE_LABELS,
-  SUBMIT_REASON_LABELS,
-  formatDateTime,
-} from '../../ui/labels'
+import { QUESTION_TYPE_LABELS, formatDateTime } from '../../ui/labels'
 
 function serverOffsetFrom(serverTime: string): number {
   const serverMs = Date.parse(serverTime)
@@ -27,6 +23,7 @@ function formatRemainingTime(totalSeconds: number): string {
 }
 
 export function AttemptWorkspace({ initialState }: { initialState: AttemptState }) {
+  const navigate = useNavigate()
   const [answers, setAnswers] = useState<Record<number, number[]>>(() =>
     Object.fromEntries(
       initialState.answers.map((answer) => [answer.examQuestionId, [...answer.selectedOptionIds]]),
@@ -36,7 +33,6 @@ export function AttemptWorkspace({ initialState }: { initialState: AttemptState 
   const [serverOffsetMs, setServerOffsetMs] = useState(() =>
     serverOffsetFrom(initialState.serverTime),
   )
-  const [submitResult, setSubmitResult] = useState<SubmitAttemptResponse | null>(null)
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [submitting, setSubmitting] = useState(false)
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false)
@@ -82,7 +78,7 @@ export function AttemptWorkspace({ initialState }: { initialState: AttemptState 
   const unansweredCount = initialState.questions.length - answeredCount
 
   async function submitCurrentAnswers() {
-    if (submittingRef.current || submitResult) {
+    if (submittingRef.current) {
       return
     }
     submittingRef.current = true
@@ -93,8 +89,8 @@ export function AttemptWorkspace({ initialState }: { initialState: AttemptState 
         examQuestionId: question.examQuestionId,
         selectedOptionIds: answersRef.current[question.examQuestionId] ?? [],
       }))
-      const response = await submitAttempt(initialState.attemptId, snapshot)
-      setSubmitResult(response)
+      await submitAttempt(initialState.attemptId, snapshot)
+      navigate(`/student/attempts/${initialState.attemptId}/result`, { replace: true })
     } catch (error) {
       setSubmitError(error)
     } finally {
@@ -103,7 +99,7 @@ export function AttemptWorkspace({ initialState }: { initialState: AttemptState 
     }
   }
 
-  useAutoSubmitOnExpiry(!submitResult && (countdown.expired || serverLocked), () => {
+  useAutoSubmitOnExpiry(countdown.expired || serverLocked, () => {
     void submitCurrentAnswers()
   })
 
@@ -130,10 +126,6 @@ export function AttemptWorkspace({ initialState }: { initialState: AttemptState 
     answersRef.current = nextAnswers
     setAnswers(nextAnswers)
     autoSave.queueAnswer(question.examQuestionId, next)
-  }
-
-  if (submitResult) {
-    return <AttemptResultPanel examTitle={initialState.examTitle} result={submitResult} />
   }
 
   return (
@@ -321,58 +313,6 @@ export function AttemptWorkspace({ initialState }: { initialState: AttemptState 
           </div>
         </Modal>
       )}
-    </section>
-  )
-}
-
-function AttemptResultPanel({
-  examTitle,
-  result,
-}: {
-  examTitle: string
-  result: SubmitAttemptResponse
-}) {
-  return (
-    <section className="page-section attempt-page">
-      <div className="page-header">
-        <div>
-          <p className="eyebrow">学生 · 作答</p>
-          <h1>{examTitle}</h1>
-        </div>
-        <Link className="button button-secondary" to="/student/exams">
-          返回我的考试
-        </Link>
-      </div>
-      <section className="card attempt-result-card" aria-label="交卷结果">
-        <div className="attempt-result-head">
-          <div>
-            <p className="eyebrow">交卷成功</p>
-            <h2>
-              {result.submitReason === 'TIMEOUT'
-                ? '考试时间已到，已自动交卷'
-                : '本次作答已提交'}
-            </h2>
-          </div>
-          <span className="badge badge-success">已提交</span>
-        </div>
-        <dl className="exam-summary">
-          <div>
-            <dt>得分</dt>
-            <dd className="attempt-result-score">
-              {result.score} / {result.maxScore}
-            </dd>
-          </div>
-          <div>
-            <dt>提交方式</dt>
-            <dd>{SUBMIT_REASON_LABELS[result.submitReason]}</dd>
-          </div>
-          <div>
-            <dt>提交时间</dt>
-            <dd>{formatDateTime(result.submittedAt)}</dd>
-          </div>
-        </dl>
-        <p className="hint">完整成绩与答案解析暂未开放。</p>
-      </section>
     </section>
   )
 }

@@ -179,3 +179,82 @@ export interface SubmitAttemptResponse {
   submittedAt: string
   submitReason: SubmitReason
 }
+
+export interface AttemptReviewOption {
+  id: number
+  optionKey: string
+  content: string
+  isCorrect: boolean
+  order: number
+}
+
+export interface AttemptReviewQuestion {
+  examQuestionId: number
+  order: number
+  type: QuestionType
+  stem: string
+  score: number
+  earnedScore: number
+  selectedOptionIds: number[]
+  correctOptionIds: number[]
+  explanation: string | null
+  options: AttemptReviewOption[]
+}
+
+export interface AttemptResult {
+  attemptId: number
+  examId: number
+  examTitle: string
+  score: number
+  maxScore: number
+  passScore: number | null
+  passed: boolean | null
+  submittedAt: string
+  submitReason: SubmitReason
+  examEndAt: string
+  reviewAvailable: boolean
+  review: AttemptReviewQuestion[] | null
+}
+
+export interface TeacherAttempt {
+  attemptId: number
+  studentId: number
+  username: string
+  displayName: string
+  status: AttemptStatus
+  startedAt: string
+  deadlineAt: string
+  submittedAt: string | null
+  submitReason: SubmitReason | null
+  score: number | null
+  maxScore: number | null
+}
+
+export interface ScoreDistributionBucket {
+  label: string
+  count: number
+}
+
+export interface ExamQuestionStats {
+  examQuestionId: number
+  order: number
+  stem: string
+  score: number
+  answeredCount: number
+  correctCount: number
+  accuracy: number | null
+}
+
+export interface ExamStats {
+  examId: number
+  passScore: number | null
+  attemptCount: number
+  submittedCount: number
+  inProgressCount: number
+  averageScore: number | null
+  highestScore: number | null
+  lowestScore: number | null
+  passRate: number | null
+  distribution: ScoreDistributionBucket[]
+  questions: ExamQuestionStats[]
+}

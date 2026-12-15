@@ -47,6 +47,21 @@ const attemptedExam: StudentExam = {
   },
 }
 
+const submittedExam: StudentExam = {
+  ...ongoingExam,
+  id: 4,
+  title: 'M5 已提交的考试',
+  myAttempt: {
+    id: 9,
+    status: 'SUBMITTED',
+    deadlineAt: '2026-12-20T10:30:00Z',
+    submittedAt: '2026-12-20T10:20:00Z',
+    score: 10,
+    maxScore: 15,
+    submitReason: 'MANUAL',
+  },
+}
+
 const startResponse: AttemptStartResponse = {
   attemptId: 7,
   examId: 1,
@@ -62,12 +77,18 @@ function AttemptMarker() {
   return <div>attempt page {attemptId}</div>
 }
 
+function ResultMarker() {
+  const { attemptId } = useParams()
+  return <div>result page {attemptId}</div>
+}
+
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/student/exams']}>
       <Routes>
         <Route path="/student/exams" element={<StudentExamsPage />} />
         <Route path="/student/attempts/:attemptId" element={<AttemptMarker />} />
+        <Route path="/student/attempts/:attemptId/result" element={<ResultMarker />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -126,5 +147,22 @@ describe('StudentExamsPage', () => {
     expect(startAttemptMock).toHaveBeenCalledWith(1)
     expect(await screen.findByText('attempt page 7')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('links submitted attempts to the result page', async () => {
+    listStudentExamsMock.mockResolvedValue({
+      items: [submittedExam],
+      page: 0,
+      size: 20,
+      total: 1,
+    })
+    renderPage()
+
+    const table = await screen.findByRole('table', { name: '我的考试' })
+    expect(
+      within(table).getByText(/已提交（手动提交），得分 10 \/ 15/),
+    ).toBeInTheDocument()
+    const link = within(table).getByRole('link', { name: '查看成绩：M5 已提交的考试' })
+    expect(link).toHaveAttribute('href', '/student/attempts/9/result')
   })
 })

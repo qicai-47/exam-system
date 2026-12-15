@@ -21,6 +21,9 @@ import java.util.stream.Collectors;
 import com.liangxuecai.examsystem.attempt.dto.AttemptAnswerResponse;
 import com.liangxuecai.examsystem.attempt.dto.AttemptQuestionOptionResponse;
 import com.liangxuecai.examsystem.attempt.dto.AttemptQuestionResponse;
+import com.liangxuecai.examsystem.attempt.dto.AttemptResultResponse;
+import com.liangxuecai.examsystem.attempt.dto.AttemptReviewOptionResponse;
+import com.liangxuecai.examsystem.attempt.dto.AttemptReviewResponse;
 import com.liangxuecai.examsystem.attempt.dto.AttemptStartResponse;
 import com.liangxuecai.examsystem.attempt.dto.AttemptStateResponse;
 import com.liangxuecai.examsystem.attempt.dto.SaveAnswerRequest;
@@ -236,12 +239,56 @@ public class AttemptService {
         return toSubmitResponse(attempt);
     }
 
+    public AttemptResultResponse getAttemptResult(Long attemptId, Long studentId) {
+        ExamAttempt attempt = examAttemptRepository.lockOwnedById(attemptId, studentId)
+                .orElseThrow(() -> notFound("作答不存在"));
+        Instant now = now();
+        if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
+            if (!now.isBefore(attempt.getDeadlineAt())) {
+                settleTimeout(attempt);
+            } else {
+                throw conflict("ATTEMPT_NOT_SUBMITTED", "本次作答尚未提交");
+            }
+        }
+        Exam exam = examRepository.findById(attempt.getExamId())
+                .orElseThrow(() -> notFound("考试不存在"));
+        boolean reviewAvailable = !now.isBefore(exam.getEndAt());
+        List<AttemptReviewResponse> review = null;
+        if (reviewAvailable) {
+            review = buildReview(loadQuestions(exam.getId()), storedSelections(attempt.getId()));
+        }
+        Boolean passed = exam.getPassScore() == null
+                ? null
+                : attempt.getScore().compareTo(exam.getPassScore()) >= 0;
+        return new AttemptResultResponse(
+                attempt.getId(),
+                exam.getId(),
+                exam.getTitle(),
+                money(attempt.getScore()),
+                money(attempt.getMaxScore()),
+                exam.getPassScore(),
+                passed,
+                attempt.getSubmittedAt(),
+                attempt.getSubmitReason(),
+                exam.getEndAt(),
+                reviewAvailable,
+                review);
+    }
+
     @Transactional(readOnly = true)
     public List<Long> findOverdueAttemptIds(int limit) {
         return examAttemptRepository.findOverdueAttemptIds(
                 AttemptStatus.IN_PROGRESS,
                 now(),
                 PageRequest.of(0, limit));
+    }
+
+    public void settleOverdueAttemptsForExam(Long examId) {
+        List<Long> attemptIds = examAttemptRepository.findOverdueAttemptIdsForExam(
+                examId, AttemptStatus.IN_PROGRESS, now());
+        for (Long attemptId : attemptIds) {
+            settleOverdueAttempt(attemptId);
+        }
     }
 
     public void settleOverdueAttempt(Long attemptId) {
@@ -305,6 +352,50 @@ public class AttemptService {
             selections.put(examQuestionId, selectedSet);
         }
         return selections;
+    }
+
+    private List<AttemptReviewResponse> buildReview(List<ExamQuestion> questions,
+                                                    Map<Long, Set<Long>> selections) {
+        return questions.stream()
+                .map(question -> {
+                    List<ExamQuestionOption> options = sortedOptions(question);
+                    Set<Long> selected = selections.getOrDefault(question.getId(), Set.of());
+                    Set<Long> correct = options.stream()
+                            .filter(ExamQuestionOption::isCorrect)
+                            .map(ExamQuestionOption::getId)
+                            .collect(Collectors.toSet());
+                    List<Long> selectedIds = options.stream()
+                            .map(ExamQuestionOption::getId)
+                            .filter(selected::contains)
+                            .toList();
+                    List<Long> correctIds = options.stream()
+                            .filter(ExamQuestionOption::isCorrect)
+                            .map(ExamQuestionOption::getId)
+                            .toList();
+                    BigDecimal earnedScore = !correct.isEmpty() && selected.equals(correct)
+                            ? money(question.getScore())
+                            : money(BigDecimal.ZERO);
+                    List<AttemptReviewOptionResponse> optionResponses = options.stream()
+                            .map(option -> new AttemptReviewOptionResponse(
+                                    option.getId(),
+                                    option.getOptionKey(),
+                                    option.getContent(),
+                                    option.isCorrect(),
+                                    option.getSortOrder()))
+                            .toList();
+                    return new AttemptReviewResponse(
+                            question.getId(),
+                            question.getSortOrder(),
+                            question.getType(),
+                            question.getStem(),
+                            money(question.getScore()),
+                            earnedScore,
+                            selectedIds,
+                            correctIds,
+                            question.getExplanation(),
+                            optionResponses);
+                })
+                .toList();
     }
 
     private void replaceStoredAnswers(Long attemptId, Map<Long, Set<Long>> selections, Instant now) {

@@ -2,6 +2,7 @@ package com.liangxuecai.examsystem.attempt;
 
 import com.liangxuecai.examsystem.attempt.dto.AttemptStartResponse;
 import com.liangxuecai.examsystem.attempt.dto.AttemptStateResponse;
+import com.liangxuecai.examsystem.attempt.dto.AttemptResultResponse;
 import com.liangxuecai.examsystem.attempt.dto.SaveAnswerRequest;
 import com.liangxuecai.examsystem.attempt.dto.SaveAnswerResponse;
 import com.liangxuecai.examsystem.attempt.dto.SubmitAttemptRequest;
@@ -60,5 +61,12 @@ public class AttemptController {
             @RequestBody(required = false) SubmitAttemptRequest request,
             @AuthenticationPrincipal AppUserPrincipal actor) {
         return attemptService.submitAttempt(attemptId, request, actor.id());
+    }
+
+    @GetMapping("/api/attempts/{attemptId}/result")
+    public AttemptResultResponse result(
+            @PathVariable Long attemptId,
+            @AuthenticationPrincipal AppUserPrincipal actor) {
+        return attemptService.getAttemptResult(attemptId, actor.id());
     }
 }
