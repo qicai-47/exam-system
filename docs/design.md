@@ -1,7 +1,7 @@
 # 在线考试系统 MVP 设计（v0.1）
 
-> 状态：**M8 本地交付完成（v0.1.0）**（2026-12-16）
-> Compose 配置与 CI 已准备；本机无 Docker，容器栈待 CI 或 Docker 环境首次验证。
+> 状态：**M8 交付完成（v0.1.0）**（2026-12-17）
+> GitHub Actions CI 已通过（backend、frontend、Compose + Playwright E2E）；本机无 Docker，未做公网部署。
 > 本文档随实现更新；字段级契约以最终代码和 README 为准。
 
 ## 0. 一句话目标与完成标准
@@ -109,7 +109,7 @@ PostgreSQL 16
 - **PostgreSQL**：本地开发和测试使用真实 PostgreSQL 16 的嵌入式二进制（Zonky `embedded-postgres` 2.2.3，已验证），不依赖 Docker；部署用 PostgreSQL 16 容器。注意：在低权限/受限沙箱里，`pg_ctl` 可能无法创建启动所需的受限令牌（Windows 上表现为 error code 87）；后端测试请在普通终端运行，或在 DSH 中给该命令完全权限。
 - **Maven**：用 Maven Wrapper 3.9.x；不依赖系统 Maven 3.6.0。
 - **前端**：`npm.cmd`（PowerShell 执行策略禁止 `npm.ps1`）或把执行策略调到 RemoteSigned；不引入 pnpm。
-- **Docker Compose 的验证**：本机无法运行；M8 已交付配置并在 GitHub Actions CI 中安排 Compose + Playwright E2E job，本机则用原生后端 + Vite 跑通同一套 E2E。首次推送后仍需在有 Docker 的环境或 CI 中确认容器栈。演示可以本机原生启动。
+- **Docker Compose 的验证**：本机无法运行；M8 已交付配置并在 GitHub Actions CI 中安排 Compose + Playwright E2E job。GitHub Actions CI 已实际跑通容器栈与 E2E；本机用原生后端 + Vite 跑通同一套 E2E。演示可以本机原生启动。
 
 ## 3. 关键设计决策
 
@@ -445,7 +445,7 @@ erDiagram
 
 实施状态（M7）：学生成绩 API（分数与及格状态提交后立即可见，`review` 仅在 `endAt` 后返回）、教师作答列表与统计 API、学生成绩页和教师统计页已实现；M7 无新增数据库迁移，沿用 V5 的 attempt/answer 表。教师作答列表/统计与成绩读取前的过期作答惰性结算复用 M6 的 TIMEOUT 结算逻辑；教师统计页用原生 CSS 条形图，不引入图表库。
 
-实施状态（M8）：两个 Dockerfile、Nginx 同源配置、docker-compose（PostgreSQL + backend + frontend）、GitHub Actions CI（后端、前端、Compose + Playwright E2E）、可选演示种子（`APP_SEED_DEMO=true`）和 Playwright 主链路已加入；本地 E2E 使用原生后端（嵌入式 PG）通过。本机无 Docker，Compose 容器栈尚未在本机执行；演示视频脚本与彩排清单见 `docs/demo-script.md`，实际视频需本人录制。版本号 0.1.0，交付提交已打 tag `v0.1.0`。
+实施状态（M8）：两个 Dockerfile、Nginx 同源配置、docker-compose（PostgreSQL + backend + frontend）、GitHub Actions CI（后端、前端、Compose + Playwright E2E）、可选演示种子（`APP_SEED_DEMO=true`）和 Playwright 主链路已加入；本地 E2E 使用原生后端（嵌入式 PG）通过。GitHub Actions CI 已在 Docker 环境验证 Compose + E2E；本机无 Docker，未在本机执行 Compose；当前未做公网部署。演示视频脚本与彩排清单见 `docs/demo-script.md`，实际视频需本人录制。版本号 0.1.0，交付提交已打 tag `v0.1.0`。
 
 **提交响应**（重复提交返回同一份）：
 
@@ -663,7 +663,7 @@ SUBMITTED 为终态，不可重启、不可修改
 | **M5 作答会话与自动保存**（已完成） | exam_attempt/attempt_answer_option 迁移；开始、状态读取、保存答案、截止校验；学生考试列表与作答页（倒计时、自动保存、刷新恢复） | 后端 8 个作答集成测试（总计 45）通过；前端新增 9 个作答相关测试（总计 48）通过 typecheck/lint/build |
 | **M6 提交、超时与判分**（已完成） | 判分逻辑；提交（含快照、幂等）；行锁并发；定时任务 + 惰性结算；作答页提交/到点自动交卷/错误处理 | 后端 6 个 M6 测试（总计 51）通过；前端新增 3 个提交测试（总计 51）通过 typecheck/lint/build；手动与超时交卷路径可演示 |
 | **M7 成绩与统计**（已完成） | 成绩 API（分数先出、解析考试后可见）；教师作答列表与统计 API；成绩页、统计页 | 后端 5 个 M7 测试（总计 56）通过；前端新增/更新 6 个测试（总计 57）通过 typecheck/lint/build；成绩可见性与统计口径测试通过 |
-| **M8 交付与部署**（本机可验证部分已完成，v0.1.0） | Dockerfile ×2、docker-compose、`.env.example`、部署文档；Playwright E2E；CI；可选演示种子数据；README（含设计取舍、测试、演示账号、已知限制）；演示视频脚本与录制演练 | 后端 56、前端 57、Playwright 主链路 1 通过；本地原生 E2E 通过；Compose 本机无 Docker 未运行（CI job 已准备，待 Docker 环境/首次 CI 验证）；README/部署/演示脚本齐全；实际视频待录制；打 tag `v0.1.0` |
+| **M8 交付与部署**（已完成，v0.1.0） | Dockerfile ×2、docker-compose、`.env.example`、部署文档；Playwright E2E；CI；可选演示种子数据；README（含设计取舍、测试、演示账号、已知限制）；演示视频脚本与录制演练 | 后端 56、前端 57、Playwright 主链路 1 通过；本地原生 E2E 通过；GitHub Actions CI 已在 Docker 环境验证 Compose + E2E；本机无 Docker 未本地运行 Compose；未做公网部署；实际视频待录制；已打 tag `v0.1.0` |
 
 M2–M7 都是“数据库迁移 + 后端 + 前端 + 测试”的垂直切片，保证每一步都能演示一点东西，而不是先写完全部后端再写前端。
 

@@ -1,14 +1,25 @@
 # 在线考试系统（MVP）
 
+[![CI](https://github.com/qicai-47/exam-system/actions/workflows/ci.yml/badge.svg)](https://github.com/qicai-47/exam-system/actions/workflows/ci.yml)
+
 一个用于展示独立全栈交付能力的在线考试系统：管理员建账号，教师建题库/组卷/发布，学生在服务端计时下作答并自动保存，提交幂等、超时自动交卷、客观题自动判分，教师查看统计。
 
 **技术栈**：Spring Boot 3.5.16 + Java 21（Spring Security 会话认证 + CSRF）、React 19 + TypeScript + Vite、PostgreSQL 16（Flyway）。
-**当前阶段**：**M8 本地交付完成（v0.1.0）**。Docker Compose 配置与 CI 已准备，本机无 Docker，容器栈待 CI 或具备 Docker 的环境首次验证。
+**当前阶段**：**M8 交付完成（v0.1.0）**。GitHub Actions CI 已通过（包含 Docker Compose 栈与 Playwright E2E）；当前提供本地原生启动与 Docker Compose 启动方式，未提供公网在线地址。
 
 - 设计文档：[docs/design.md](docs/design.md)（范围、关键取舍、数据模型、接口清单、页面流程、测试策略、里程碑）
 - 部署文档：[docs/deployment.md](docs/deployment.md)（Docker Compose、Nginx、CI、E2E 与生产注意事项）
 - 演示脚本：[docs/demo-script.md](docs/demo-script.md)（6–8 分钟录制流程与彩排清单）
 - 里程碑：M0 设计 → M1 骨架 → M2 登录/账号 → M3 题库 → M4 组卷发布 → M5 作答会话/自动保存 → M6 提交/超时/判分 → M7 成绩/统计 → **M8 部署/交付**
+
+## 项目亮点
+
+- **完整三端业务闭环**：管理员账号与角色管理、教师题库与快照组卷发布、学生限时作答与自动保存、幂等提交与超时结算、自动判分、成绩页、教师统计页。
+- **关键工程规则**：服务端时钟决定考试窗口与截止时间；提交接口幂等并用 attempt 行锁串行化；提交答案快照整体校验与原子替换；客户端自动保存带 debounce、串行发送、退避重试和服务端时间校正。
+- **真实环境验证**：后端 56 个测试使用真实 PostgreSQL 16 + Flyway + MockMvc，不绕过登录会话与 CSRF；前端 57 个测试；Playwright 1 个主链路 E2E。
+- **工程化交付**：Flyway 迁移、统一错误模型、RBAC 资源归属校验、Dockerfile ×2、Nginx 同源反代、Docker Compose、GitHub Actions CI、可选演示种子、部署文档与设计文档。
+
+> 项目定位为**个人全栈项目 / MVP**，不是生产级高可用系统。当前限制见下方“安全与已知限制”。
 
 ## 已交付
 
@@ -86,7 +97,7 @@
 - **Playwright E2E**：`frontend/e2e/main-flow.spec.ts` 覆盖主链路——教师新建两道题、组卷、发布 → 学生登录、开始作答、自动保存 → 刷新恢复 → 提交 → 成绩页 → 教师查看统计与作答列表
 - **演示种子**：`APP_SEED_DEMO=true` 时创建 `demo.teacher` / `demo.student`（密码 `DemoPass1!`，仅本地演示）和一场已发布演示考试（三题、15 分、及格分 10）；种子幂等，已有账号不修改
 - **版本**：M8 起后端版本为 `0.1.0`；已打 tag `v0.1.0`
-- **验证现状**：本机无 Docker，Compose 未在本机运行；已用原生后端（local profile + 独立嵌入式 PG + 演示种子）+ Vite + Chromium 完成本地 Playwright E2E 演练并通过。Compose 配置与环境由 CI e2e job 或具备 Docker 的环境继续验证
+- **验证现状**：GitHub Actions CI 已实际跑通 backend、frontend、e2e 三个 job；e2e job 在 Docker Compose 容器栈中启动 PostgreSQL + backend + Nginx，并运行 Playwright 主链路。本机无 Docker，本机 E2E 使用原生后端（local profile + 独立嵌入式 PG + 演示种子）+ Vite + Chromium 通过；未做公网部署
 - **演示视频**：脚本与彩排清单见 `docs/demo-script.md`；本地 E2E 已作为流程演练通过，实际配音/录屏视频需本人录制
 
 ## 目录结构
@@ -211,13 +222,14 @@ npm run test:e2e
 - 当前测试数量：后端 56，前端 57（18 个测试文件），Playwright E2E 1 个主链路。
 - Docker Compose 与 CI 的说明见 [docs/deployment.md](docs/deployment.md)。
 
-### 验证记录（2026-12-16 更新）
+### 验证记录（2026-12-17 更新）
 
 - 后端 `verify`：56/56 通过，其中 M7 新增 5 个：成绩可见性与权限、成绩读取时的超时惰性结算、教师作答列表分页/排序/惰性结算、分数段边界与逐题正确率统计、无提交/无及格分场景
 - 前端 `npm test`：57/57 通过（18 个测试文件，M7 新增/更新 6 个：成绩页可见性、逐题回顾、加载失败、教师统计页、学生成绩入口、已提交作答跳转成绩页）；`npm run typecheck`、`npm run lint`、`npm run build` 通过
 - M2 阶段已用打包后的后端 jar + 临时嵌入式 PG 做过真实登录/管理接口冒烟；M3–M7 接口通过真实登录会话 + CSRF + PostgreSQL 集成测试验证
 - M8 本地 E2E：原生后端（local profile、独立嵌入式 PG、演示种子）+ Vite + Chromium，1/1 主链路通过
-- M8 Compose：本机无 Docker，未在本机执行；CI e2e job 已准备（首次推送待验证）
+- GitHub Actions CI #1（commit `f4737a6`）通过：backend、frontend、e2e 三个 job 全部成功；e2e job 已在 Docker 环境验证 Compose + Nginx + Playwright
+- M8 本机：无 Docker，未在本机执行 Compose；未部署公网地址
 
 ## 安全与已知限制
 
@@ -231,7 +243,7 @@ npm run test:e2e
 - 发布不可撤销；草稿可以删除，已发布考试只能查看和查看统计；目前没有班级/名单分配，所有已发布考试将对所有启用学生可见（M5 已实现）。
 - 考试时间按浏览器本地时区输入，前端转换为 UTC 保存；教师统计页的分数段图使用原生 CSS 条，不引入图表库。
 - **单实例会话**：HTTP 会话保存在应用内存中，后端重启会让登录态失效；当前不要直接横向扩容到多个无粘性会话实例，后续需共享 Session 存储或无状态令牌。
-- **交付验证边界**：本机无 Docker，`docker-compose.yml` 未在本机实际构建/启动；GitHub Actions 与 Compose 的首次真实运行需要在推送后或具备 Docker 的环境确认。
+- **交付验证边界**：GitHub Actions 已在 Docker 环境跑通 Compose + E2E；本机无 Docker，未在本机实际启动 Compose；当前未提供公网在线地址/自定义域名。
 - 演示种子创建的账号/密码（`demo.teacher` / `demo.student`，`DemoPass1!`）和演示考试仅用于本地演示，生产必须关闭 `APP_SEED_DEMO` 并更换所有密码。
 - 成绩页在交卷后立即显示分数与及格状态；答案、解析与逐题得分只在考试 `endAt` 之后返回，页面需要手动刷新（不做自动轮询）。读取成绩、统计和作答列表前会按截止时间惰性结算到期的进行中作答。
 - 定时结算依赖后台调度器（默认每 10 秒扫描一次，`APP_AUTOSUBMIT_INTERVAL_MS` 可调）以及学生读写时的惰性结算；多实例同时扫描由 attempt 行锁和状态判断保证只结算一次。

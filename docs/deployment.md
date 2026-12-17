@@ -165,11 +165,7 @@ npm run dev
   4. 通过 `http://localhost:8080/api/health` 等待后端就绪；
   5. 安装 Chromium 并执行 `npm run test:e2e`，断言主链路。
 
-CI 的 Compose + E2E job 还没有在 GitHub 上实际运行过（本机无 Docker，无法本地实跑 Compose）。推送后第一次运行需要关注：
-- Docker Hub / Maven / npm 下载是否正常；
-- `docker compose config` 是否通过；
-- 后端容器启动与 Flyway 迁移；
-- Nginx 反向代理与 Playwright 浏览器安装。
+CI 的 Compose + E2E job 已在 GitHub Actions 实际运行通过（commit `f4737a6`）：backend、frontend、e2e 三个 job 全部成功，e2e 已覆盖 Compose 配置校验、完整栈构建、后端健康等待与 Playwright 主链路。本机无 Docker，因此本机没有实跑 Compose。
 
 ### 6.2 本机 E2E
 
@@ -200,12 +196,12 @@ npm run test:e2e
 
 Compose 部署后可直接用 `E2E_BASE_URL=http://localhost:8080` 对容器栈运行同一套 E2E。
 
-### 6.3 本机验证现状（2026-12-16）
+### 6.3 本机验证现状（2026-12-17 更新）
 
 - 后端 `mvnw verify`：56 个测试通过。
 - 前端单元/组件测试：57 个通过；typecheck、lint、build 通过。
 - Playwright E2E：1 个主链路通过（原生后端 + Vite + 独立演示数据库）。
-- Docker Compose：本机没有 Docker，**未在本机执行**；配置与 CI 已准备，等待在具备 Docker 的环境或首次 CI 中验证。
+- Docker Compose：本机没有 Docker，**未在本机执行**；GitHub Actions CI 已在 Docker 环境验证容器栈与 Playwright E2E。
 
 ## 7. 常见问题
 
