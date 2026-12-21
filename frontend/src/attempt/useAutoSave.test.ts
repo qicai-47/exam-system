@@ -112,4 +112,96 @@ describe('useAutoSave', () => {
     expect(save).toHaveBeenCalledTimes(1)
     expect(result.current.status).toBe('error')
   })
+
+  it('resends a locally restored pending answer as soon as it mounts', async () => {
+    const save = vi.fn().mockResolvedValue(saved)
+    const onPendingChange = vi.fn()
+    const { result } = renderHook(() =>
+      useAutoSave({
+        save,
+        debounceMs: 500,
+        initialPending: [{ examQuestionId: 1, selectedOptionIds: [10] }],
+        onPendingChange,
+      }),
+    )
+    expect(result.current.status).toBe('saving')
+    expect(save).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith({ examQuestionId: 1, selectedOptionIds: [10] })
+    expect(onPendingChange).toHaveBeenLastCalledWith([])
+    expect(result.current.status).toBe('saved')
+  })
+
+  it('keeps an optimistic local copy until the server acknowledges it and lets newer edits win', async () => {
+    const first = deferred<SaveAnswerResponse>()
+    const save = vi.fn().mockImplementationOnce(() => first.promise).mockResolvedValue(saved)
+    const onPendingChange = vi.fn()
+    const { result } = renderHook(() =>
+      useAutoSave({ save, debounceMs: 500, onPendingChange }),
+    )
+
+    act(() => {
+      result.current.queueAnswer(1, [10])
+    })
+    expect(onPendingChange).toHaveBeenLastCalledWith([
+      { examQuestionId: 1, selectedOptionIds: [10] },
+    ])
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(save).toHaveBeenCalledTimes(1)
+    // Still persisted while the request is in flight and unacknowledged.
+    expect(onPendingChange).toHaveBeenLastCalledWith([
+      { examQuestionId: 1, selectedOptionIds: [10] },
+    ])
+
+    act(() => {
+      result.current.queueAnswer(1, [11])
+    })
+    expect(onPendingChange).toHaveBeenLastCalledWith([
+      { examQuestionId: 1, selectedOptionIds: [11] },
+    ])
+    await act(async () => {
+      first.resolve(saved)
+    })
+    // The newer pending [11] is not erased by the older request's success.
+    expect(onPendingChange).toHaveBeenLastCalledWith([
+      { examQuestionId: 1, selectedOptionIds: [11] },
+    ])
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(save).toHaveBeenLastCalledWith({ examQuestionId: 1, selectedOptionIds: [11] })
+    expect(onPendingChange).toHaveBeenLastCalledWith([])
+  })
+
+  it('retains the optimistic local copy across a failed save until retry succeeds', async () => {
+    const save = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValue(saved)
+    const onPendingChange = vi.fn()
+    const { result } = renderHook(() =>
+      useAutoSave({ save, debounceMs: 500, retryBaseDelayMs: 1000, onPendingChange }),
+    )
+    act(() => {
+      result.current.queueAnswer(1, [10])
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(onPendingChange).toHaveBeenLastCalledWith([
+      { examQuestionId: 1, selectedOptionIds: [10] },
+    ])
+    expect(result.current.status).toBe('error')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(onPendingChange).toHaveBeenLastCalledWith([])
+  })
 })

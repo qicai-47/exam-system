@@ -6,6 +6,7 @@ import { ApiError } from '../../api/client'
 import { getAttempt, saveAttemptAnswer, submitAttempt } from '../../api/attempts'
 import type { AttemptState, SubmitAttemptResponse } from '../../api/types'
 import { AttemptPage } from './AttemptPage'
+import { draftStorageKey } from '../../attempt/attemptDraftStorage'
 
 vi.mock('../../api/attempts')
 
@@ -88,6 +89,33 @@ describe('AttemptPage', () => {
     getAttemptMock.mockReset()
     saveAttemptAnswerMock.mockReset()
     submitAttemptMock.mockReset()
+    sessionStorage.clear()
+  })
+
+  it('recovers an unacknowledged local draft after refresh and resends it automatically', async () => {
+    const attempt = makeAttemptState()
+    getAttemptMock.mockResolvedValue(attempt)
+    saveAttemptAnswerMock.mockResolvedValue({
+      examQuestionId: 101,
+      selectedOptionIds: [1001],
+      savedAt: attempt.serverTime,
+      serverTime: attempt.serverTime,
+    })
+    // Server snapshot still says B (1002); local draft contains the unacknowledged choice A (1001).
+    sessionStorage.setItem(
+      draftStorageKey(41),
+      JSON.stringify([{ examQuestionId: 101, selectedOptionIds: [1001] }]),
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'M5 作答测试' })
+    expect(screen.getByLabelText(/第 1 题选项 A 1/)).toBeChecked()
+    expect(screen.getByLabelText(/第 1 题选项 B 2/)).not.toBeChecked()
+    await waitFor(
+      () => expect(saveAttemptAnswerMock).toHaveBeenCalledWith(41, 101, [1001]),
+      { timeout: 2500 },
+    )
+    await waitFor(() => expect(sessionStorage.getItem(draftStorageKey(41))).toBeNull())
   })
 
   it('restores saved answers and auto-saves the latest selection', async () => {

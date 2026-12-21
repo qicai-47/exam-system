@@ -96,7 +96,7 @@ public class ExamService {
     }
 
     public ExamDetailResponse updateExam(Long id, ExamRequest request, Long ownerId) {
-        Exam exam = findOwnedExam(id, ownerId);
+        Exam exam = findOwnedExamForUpdate(id, ownerId);
         requireDraft(exam);
         validateMetadata(request);
         exam.setTitle(normalizeTitle(request.title()));
@@ -109,13 +109,13 @@ public class ExamService {
     }
 
     public void deleteExam(Long id, Long ownerId) {
-        Exam exam = findOwnedExam(id, ownerId);
+        Exam exam = findOwnedExamForUpdate(id, ownerId);
         requireDraft(exam);
         examRepository.delete(exam);
     }
 
     public ExamQuestionResponse addQuestion(Long examId, AddExamQuestionRequest request, Long ownerId) {
-        Exam exam = findOwnedExam(examId, ownerId);
+        Exam exam = findOwnedExamForUpdate(examId, ownerId);
         requireDraft(exam);
         Question question = questionRepository.findByIdAndOwnerId(request.questionId(), ownerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "题目不存在"));
@@ -149,7 +149,7 @@ public class ExamService {
 
     public ExamQuestionResponse updateQuestionScore(Long examId, Long examQuestionId,
                                                      UpdateExamQuestionScoreRequest request, Long ownerId) {
-        Exam exam = findOwnedExam(examId, ownerId);
+        Exam exam = findOwnedExamForUpdate(examId, ownerId);
         requireDraft(exam);
         ExamQuestion paperQuestion = findPaperQuestion(examQuestionId, examId);
         paperQuestion.setScore(requireScore(request.score()));
@@ -157,7 +157,7 @@ public class ExamService {
     }
 
     public void reorderQuestions(Long examId, ReorderExamQuestionsRequest request, Long ownerId) {
-        Exam exam = findOwnedExam(examId, ownerId);
+        Exam exam = findOwnedExamForUpdate(examId, ownerId);
         requireDraft(exam);
         List<Long> requestedIds = request.examQuestionIds();
         List<ExamQuestion> questions = examQuestionRepository.findByExamIdOrderBySortOrderAsc(examId);
@@ -194,13 +194,13 @@ public class ExamService {
     }
 
     public void removeQuestion(Long examId, Long examQuestionId, Long ownerId) {
-        Exam exam = findOwnedExam(examId, ownerId);
+        Exam exam = findOwnedExamForUpdate(examId, ownerId);
         requireDraft(exam);
         examQuestionRepository.delete(findPaperQuestion(examQuestionId, examId));
     }
 
     public ExamDetailResponse publishExam(Long id, Long ownerId) {
-        Exam exam = findOwnedExam(id, ownerId);
+        Exam exam = findOwnedExamForUpdate(id, ownerId);
         requireDraft(exam);
         List<ExamQuestion> questions = examQuestionRepository.findByExamIdOrderBySortOrderAsc(id);
         if (questions.isEmpty()) {
@@ -224,6 +224,11 @@ public class ExamService {
 
     private Exam findOwnedExam(Long id, Long ownerId) {
         return examRepository.findByIdAndOwnerId(id, ownerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "考试不存在"));
+    }
+
+    private Exam findOwnedExamForUpdate(Long id, Long ownerId) {
+        return examRepository.findByIdAndOwnerIdForUpdate(id, ownerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "考试不存在"));
     }
 

@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client'
 import { saveAttemptAnswer, submitAttempt } from '../../api/attempts'
 import type { AttemptQuestion, AttemptState } from '../../api/types'
 import { useAutoSave } from '../../attempt/useAutoSave'
+import { clearPendingAnswers, loadPendingAnswers, savePendingAnswers } from '../../attempt/attemptDraftStorage'
 import { useAutoSubmitOnExpiry } from '../../attempt/useAutoSubmitOnExpiry'
 import { useCountdown } from '../../attempt/useCountdown'
 import { Modal } from '../../components/Modal'
@@ -24,11 +25,17 @@ function formatRemainingTime(totalSeconds: number): string {
 
 export function AttemptWorkspace({ initialState }: { initialState: AttemptState }) {
   const navigate = useNavigate()
-  const [answers, setAnswers] = useState<Record<number, number[]>>(() =>
-    Object.fromEntries(
+  const [initialPending] = useState(() => loadPendingAnswers(initialState))
+  const [answers, setAnswers] = useState<Record<number, number[]>>(() => {
+    const restored: Record<number, number[]> = Object.fromEntries(
       initialState.answers.map((answer) => [answer.examQuestionId, [...answer.selectedOptionIds]]),
-    ),
-  )
+    )
+    // Local optimistic copies override the older server snapshot until the save is acknowledged.
+    for (const pending of initialPending) {
+      restored[pending.examQuestionId] = [...pending.selectedOptionIds]
+    }
+    return restored
+  })
   const answersRef = useRef(answers)
   const [serverOffsetMs, setServerOffsetMs] = useState(() =>
     serverOffsetFrom(initialState.serverTime),
@@ -44,8 +51,10 @@ export function AttemptWorkspace({ initialState }: { initialState: AttemptState 
         initialState.attemptId,
         payload.examQuestionId,
         payload.selectedOptionIds,
-      ),
+    ),
     onSaved: (response) => setServerOffsetMs(serverOffsetFrom(response.serverTime)),
+    initialPending,
+    onPendingChange: (pending) => savePendingAnswers(initialState.attemptId, pending),
     debounceMs: 500,
   })
 
@@ -90,6 +99,7 @@ export function AttemptWorkspace({ initialState }: { initialState: AttemptState 
         selectedOptionIds: answersRef.current[question.examQuestionId] ?? [],
       }))
       await submitAttempt(initialState.attemptId, snapshot)
+      clearPendingAnswers(initialState.attemptId)
       navigate(`/student/attempts/${initialState.attemptId}/result`, { replace: true })
     } catch (error) {
       setSubmitError(error)

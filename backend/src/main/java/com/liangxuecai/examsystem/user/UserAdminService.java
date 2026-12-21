@@ -91,7 +91,10 @@ public class UserAdminService {
                 && ((request.role() != null && request.role() != UserRole.ADMIN)
                     || (request.enabled() != null && !request.enabled()));
         if (removingEnabledAdmin) {
-            long otherEnabledAdmins = userRepository.countByRoleAndEnabledTrueAndIdNot(UserRole.ADMIN, id);
+            // 锁住当前启用的管理员集合，避免两个事务都看到“还有另一个管理员”而同时降级。
+            long otherEnabledAdmins = userRepository.findEnabledByRoleForUpdate(UserRole.ADMIN).stream()
+                    .filter(admin -> !admin.getId().equals(id))
+                    .count();
             if (otherEnabledAdmins == 0) {
                 throw new ApiException(HttpStatus.CONFLICT, "LAST_ADMIN", "不能移除最后一个启用的管理员");
             }

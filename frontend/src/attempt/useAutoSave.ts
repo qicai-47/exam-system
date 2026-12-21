@@ -12,6 +12,10 @@ export interface PendingAnswer {
 export interface UseAutoSaveOptions {
   save: (payload: PendingAnswer) => Promise<SaveAnswerResponse>
   onSaved?: (response: SaveAnswerResponse) => void
+  /** Optional optimistic-copy hook: receives all unacknowledged answers until the server saves them. */
+  onPendingChange?: (pending: PendingAnswer[]) => void
+  /** Unsaved answers recovered from local storage; they are resent as soon as the hook mounts. */
+  initialPending?: PendingAnswer[]
   debounceMs?: number
   retryBaseDelayMs?: number
   maxRetryDelayMs?: number
@@ -39,14 +43,21 @@ function isRetryable(error: unknown): boolean {
  * submitted attempt) stop the queue instead of retrying forever.
  */
 export function useAutoSave(options: UseAutoSaveOptions): AutoSaveController {
-  const [status, setStatus] = useState<AutoSaveStatus>('idle')
+  const [status, setStatus] = useState<AutoSaveStatus>(() =>
+    options.initialPending && options.initialPending.length > 0 ? 'saving' : 'idle',
+  )
   const [error, setError] = useState<unknown>(null)
-  const pendingRef = useRef<Map<number, number[]>>(new Map())
+  const pendingRef = useRef<Map<number, number[]>>(
+    new Map((options.initialPending ?? []).map((item) => [item.examQuestionId, [...item.selectedOptionIds]])),
+  )
+  const activeRef = useRef<PendingAnswer | null>(null)
+  const flushRef = useRef<() => Promise<void>>(async () => {})
   const timerRef = useRef<number | null>(null)
   const inFlightRef = useRef(false)
   const retryDelayRef = useRef(options.retryBaseDelayMs ?? 1000)
   const saveRef = useRef(options.save)
   const onSavedRef = useRef(options.onSaved)
+  const onPendingChangeRef = useRef(options.onPendingChange)
   const debounceMs = options.debounceMs ?? 400
   const retryBaseDelayMs = options.retryBaseDelayMs ?? 1000
   const maxRetryDelayMs = options.maxRetryDelayMs ?? 30000
@@ -60,6 +71,17 @@ export function useAutoSave(options: UseAutoSaveOptions): AutoSaveController {
   }, [options.onSaved])
 
   useEffect(() => {
+    onPendingChangeRef.current = options.onPendingChange
+  }, [options.onPendingChange])
+
+  useEffect(() => {
+    if (pendingRef.current.size > 0) {
+      // A local draft survived a refresh: resend it immediately instead of waiting for another edit.
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null
+        void flushRef.current()
+      }, 0)
+    }
     return () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current)
@@ -82,6 +104,26 @@ export function useAutoSave(options: UseAutoSaveOptions): AutoSaveController {
     }, delay)
   }
 
+  function persistPending() {
+    if (!onPendingChangeRef.current) {
+      return
+    }
+    const snapshot = new Map<number, number[]>()
+    if (activeRef.current) {
+      snapshot.set(activeRef.current.examQuestionId, [...activeRef.current.selectedOptionIds])
+    }
+    // A newer edit for the same question wins over the in-flight older value.
+    for (const [examQuestionId, selectedOptionIds] of pendingRef.current) {
+      snapshot.set(examQuestionId, [...selectedOptionIds])
+    }
+    onPendingChangeRef.current(
+      [...snapshot.entries()].map(([examQuestionId, selectedOptionIds]) => ({
+        examQuestionId,
+        selectedOptionIds,
+      })),
+    )
+  }
+
   async function flush() {
     if (inFlightRef.current) {
       return
@@ -95,6 +137,8 @@ export function useAutoSave(options: UseAutoSaveOptions): AutoSaveController {
     const next = pending.entries().next().value as [number, number[]]
     const [examQuestionId, selectedOptionIds] = next
     pending.delete(examQuestionId)
+    activeRef.current = { examQuestionId, selectedOptionIds }
+    persistPending()
     inFlightRef.current = true
     setStatus('saving')
     setError(null)
@@ -102,6 +146,8 @@ export function useAutoSave(options: UseAutoSaveOptions): AutoSaveController {
     try {
       const response = await saveRef.current({ examQuestionId, selectedOptionIds })
       retryDelayRef.current = retryBaseDelayMs
+      activeRef.current = null
+      persistPending()
       onSavedRef.current?.(response)
       if (pending.size > 0) {
         schedule(debounceMs)
@@ -110,9 +156,11 @@ export function useAutoSave(options: UseAutoSaveOptions): AutoSaveController {
       }
     } catch (failure) {
       setError(failure)
+      activeRef.current = null
       if (!pending.has(examQuestionId)) {
         pending.set(examQuestionId, selectedOptionIds)
       }
+      persistPending()
       setStatus('error')
       if (isRetryable(failure)) {
         const delay = retryDelayRef.current
@@ -126,6 +174,7 @@ export function useAutoSave(options: UseAutoSaveOptions): AutoSaveController {
 
   function queueAnswer(examQuestionId: number, selectedOptionIds: number[]) {
     pendingRef.current.set(examQuestionId, [...selectedOptionIds])
+    persistPending()
     setStatus('saving')
     setError(null)
     if (!inFlightRef.current) {
@@ -139,6 +188,10 @@ export function useAutoSave(options: UseAutoSaveOptions): AutoSaveController {
     }
     schedule(0)
   }
+
+  useEffect(() => {
+    flushRef.current = flush
+  })
 
   return { status, error, queueAnswer, retryNow }
 }
