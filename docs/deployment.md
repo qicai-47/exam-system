@@ -25,7 +25,8 @@
 ## 2. 前置条件
 
 - Docker Engine 24+ 与 Docker Compose v2（`docker compose` 命令）。
-- 首次构建能够访问 Docker Hub、Maven 中央仓库与 npm 仓库。
+- 首次构建需要能够拉取 Docker Hub 基础镜像。后端镜像构建使用 `backend/docker-maven-settings.xml` 指向阿里云 Maven 公共镜像，前端构建默认使用 `https://registry.npmmirror.com`（可通过 `--build-arg NPM_REGISTRY=...` 更换）；这只影响 Docker 构建，不改变本地/CI 的 Maven、npm 配置。
+- Docker 构建阶段为小内存主机设置了 `MAVEN_OPTS=-Xms128m -Xmx384m` 与 `NODE_OPTIONS=--max-old-space-size=384`；1 GiB 演示机建议额外配置 swap。
 - 主机端口：默认只暴露前端 Nginx 的 `8080`；PostgreSQL 和后端不映射到主机。
 - 如果 `8080` 已被占用，可在 `.env` 中改 `FRONTEND_PORT`。
 

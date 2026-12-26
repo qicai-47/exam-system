@@ -1,8 +1,11 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ENV NODE_OPTIONS="--max-old-space-size=384"
+
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm config set registry ${NPM_REGISTRY} && npm ci --no-audit --no-fund
 
 COPY . .
 RUN npm run build
