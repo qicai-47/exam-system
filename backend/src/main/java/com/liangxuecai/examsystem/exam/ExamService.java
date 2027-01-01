@@ -202,7 +202,14 @@ public class ExamService {
     public ExamDetailResponse publishExam(Long id, Long ownerId) {
         Exam exam = findOwnedExamForUpdate(id, ownerId);
         if (exam.getStatus() == ExamStatus.PUBLISHED) {
-            throw new ApiException(HttpStatus.CONFLICT, "EXAM_NOT_DRAFT", "考试已发布，不能再修改");
+            throw new ApiException(HttpStatus.CONFLICT, "EXAM_ALREADY_PUBLISHED", "考试已发布，无需重复发布");
+        }
+        if (exam.getStatus() == ExamStatus.WITHDRAWN) {
+            // Republishing only restores visibility: the paper was frozen on first publish and
+            // the time window has not changed, so an exam that has already ended can be restored
+            // as well. The original publish timestamp is kept.
+            exam.setStatus(ExamStatus.PUBLISHED);
+            return toDetail(examRepository.saveAndFlush(exam));
         }
         List<ExamQuestion> questions = examQuestionRepository.findByExamIdOrderBySortOrderAsc(id);
         if (questions.isEmpty()) {

@@ -222,7 +222,7 @@ PostgreSQL 16
 }
 ```
 
-- 常见 `code`：`VALIDATION_FAILED`(400)、`INVALID_CREDENTIALS`(401)、`UNAUTHENTICATED`(401)、`FORBIDDEN`(403)、`CSRF_INVALID`(403)、`NOT_FOUND`(404)、`USERNAME_TAKEN`(409)、`LAST_ADMIN`(409)、`CANNOT_MODIFY_SELF`(409)、`EXAM_NOT_DRAFT`(409)、`EXAM_EMPTY`(409)、`EXAM_NOT_PUBLISHED`(409)、`EXAM_NOT_STARTED`(409)、`EXAM_ENDED`(409)、`DUPLICATE_QUESTION`(409)、`ATTEMPT_ALREADY_SUBMITTED`(409)、`EXAM_TIME_UP`(409)、`ATTEMPT_NOT_SUBMITTED`(409)。
+- 常见 `code`：`VALIDATION_FAILED`(400)、`INVALID_CREDENTIALS`(401)、`UNAUTHENTICATED`(401)、`FORBIDDEN`(403)、`CSRF_INVALID`(403)、`NOT_FOUND`(404)、`USERNAME_TAKEN`(409)、`LAST_ADMIN`(409)、`CANNOT_MODIFY_SELF`(409)、`EXAM_NOT_DRAFT`(409)、`EXAM_ALREADY_PUBLISHED`(409)、`EXAM_EMPTY`(409)、`EXAM_NOT_PUBLISHED`(409)、`EXAM_NOT_STARTED`(409)、`EXAM_ENDED`(409)、`DUPLICATE_QUESTION`(409)、`ATTEMPT_ALREADY_SUBMITTED`(409)、`EXAM_TIME_UP`(409)、`ATTEMPT_NOT_SUBMITTED`(409)。
 - 校验错误 `fieldErrors: [{field, message}]`。异常不把堆栈返回给客户端。
 - 列表分页统一：`page` 从 0 开始，默认 20，最大 100；响应 `{items, page, size, total}`。
 
@@ -413,7 +413,7 @@ erDiagram
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/exams?status=&keyword=&page=&size=` | 本人考试分页；含推导出的 `phase`（DRAFT/SCHEDULED/ONGOING/ENDED）、题数、总分、及格分 |
+| GET | `/api/exams?status=&keyword=&page=&size=` | 本人考试分页；含推导出的 `phase`（DRAFT/SCHEDULED/ONGOING/ENDED/WITHDRAWN）、题数、总分、及格分 |
 | POST | `/api/exams` | `{title, description?, durationMinutes, startAt, endAt, passScore?}` → 201（DRAFT） |
 | GET | `/api/exams/{id}` | 考试详情 + 试卷（含正确项、解析）；非本人 404 |
 | PUT | `/api/exams/{id}` | 仅 DRAFT；更新元数据；已发布 → 409 `EXAM_NOT_DRAFT` |
@@ -422,11 +422,12 @@ erDiagram
 | PUT | `/api/exams/{id}/questions/{examQuestionId}` | `{score}`；仅 DRAFT |
 | PUT | `/api/exams/{id}/questions/order` | `{examQuestionIds:[...]}` 必须是当前试卷全部题的一个排列；仅 DRAFT |
 | DELETE | `/api/exams/{id}/questions/{examQuestionId}` | 204；仅 DRAFT |
-| POST | `/api/exams/{id}/publish` | 校验后发布 → 200；校验失败 409/400；已发布 → 409 `EXAM_NOT_DRAFT` |
+| POST | `/api/exams/{id}/publish` | 草稿校验后发布 → 200；校验失败 409/400；已发布 → 409 `EXAM_ALREADY_PUBLISHED`；已撤回 → 200 恢复为 PUBLISHED |
+| POST | `/api/exams/{id}/withdraw` | 仅 PUBLISHED；状态改为 WITHDRAWN → 200；学生端隐藏，已有作答与统计保留；非 PUBLISHED → 409 `EXAM_NOT_PUBLISHED` |
 
-发布校验：至少 1 题（否则 409 `EXAM_EMPTY`）；每题选项与正确项有效；`passScore` 为空或 0 ≤ passScore ≤ 总分（否则 400 `VALIDATION_FAILED` + `fieldErrors`）；`endAt > now`（否则 400 `VALIDATION_FAILED` + `fieldErrors`）。发布时写入 `publishedAt`。发布后对试卷或元数据的任何改动都是 `EXAM_NOT_DRAFT`。列表按 `created_at` 倒序。
+发布校验：至少 1 题（否则 409 `EXAM_EMPTY`）；每题选项与正确项有效；`passScore` 为空或 0 ≤ passScore ≤ 总分（否则 400 `VALIDATION_FAILED` + `fieldErrors`）；`endAt > now`（否则 400 `VALIDATION_FAILED` + `fieldErrors`）。发布时写入 `publishedAt`。重新发布（WITHDRAWN → PUBLISHED）只恢复可见性：试卷与时间窗口在首次发布时已冻结，因此不再校验 `endAt`/及格分，已结束的考试同样可以恢复，`publishedAt` 保留首次发布时间。发布后对试卷或元数据的任何改动都是 `EXAM_NOT_DRAFT`。列表按 `created_at` 倒序。
 
-考试详情的 `phase` 推导：DRAFT；PUBLISHED 且 `now < startAt` → SCHEDULED；`startAt <= now < endAt` → ONGOING；`now >= endAt` → ENDED。
+考试详情的 `phase` 推导：DRAFT；status 为 WITHDRAWN → WITHDRAWN；PUBLISHED 且 `now < startAt` → SCHEDULED；`startAt <= now < endAt` → ONGOING；`now >= endAt` → ENDED。
 
 ### 5.5 学生作答（STUDENT）
 

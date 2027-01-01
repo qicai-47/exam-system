@@ -27,7 +27,7 @@
 | PUT | `/api/exams/{id}/questions/{examQuestionId}` | TEACHER 本人 | 调整试卷题分值 |
 | PUT | `/api/exams/{id}/questions/order` | TEACHER 本人 | 重新排序（必须是全部题目的排列） |
 | DELETE | `/api/exams/{id}/questions/{examQuestionId}` | TEACHER 本人 | 从草稿试卷移除题目 |
-| POST | `/api/exams/{id}/publish` | TEACHER 本人 | 校验并发布草稿，或重新发布已撤回考试；校验失败返回 400/409 |
+| POST | `/api/exams/{id}/publish` | TEACHER 本人 | 校验并发布草稿（DRAFT → PUBLISHED，校验至少 1 题、题目完整、`endAt` 未过、及格分不超过总分；已发布返回 409 `EXAM_ALREADY_PUBLISHED`），或重新发布已撤回考试（WITHDRAWN → PUBLISHED，仅恢复可见性，不重新校验时间窗口，保留首次 `publishedAt`；已结束的考试也可恢复） |
 | POST | `/api/exams/{id}/withdraw` | TEACHER 本人 | 撤回已发布考试，状态变为 `WITHDRAWN`；学生端隐藏，已有作答与统计保留 |
 | GET | `/api/exams/{id}/attempts` | TEACHER 本人且已发布/已撤回 | 作答列表，分页；按提交时间倒序、进行中在后；读取前惰性结算 |
 | GET | `/api/exams/{id}/stats` | TEACHER 本人且已发布/已撤回 | 概览、分数段、逐题正确率与作答列表统计；读取前惰性结算 |

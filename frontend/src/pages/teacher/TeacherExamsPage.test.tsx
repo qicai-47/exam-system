@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { deleteExam, listExams, publishExam, withdrawExam } from '../../api/exams'
 import { getTeacherOverview } from '../../api/teacher'
+import { ApiError } from '../../api/client'
 import type { ExamSummary } from '../../api/types'
 import { TeacherExamsPage } from './TeacherExamsPage'
 
@@ -136,7 +137,8 @@ describe('TeacherExamsPage', () => {
 
   it('republishes a withdrawn exam after confirmation', async () => {
     const actor = userEvent.setup()
-    listExamsMock.mockResolvedValue({ items: [withdrawnExam], page: 0, size: 20, total: 1 })
+    const upcomingExam: ExamSummary = { ...withdrawnExam, endAt: '2099-01-01T00:00:00Z' }
+    listExamsMock.mockResolvedValue({ items: [upcomingExam], page: 0, size: 20, total: 1 })
     publishExamMock.mockResolvedValue({
       ...withdrawnExam,
       status: 'PUBLISHED',
@@ -148,9 +150,42 @@ describe('TeacherExamsPage', () => {
 
     await actor.click(screen.getByRole('button', { name: '重新发布考试 3' }))
     const dialog = await screen.findByRole('dialog', { name: '重新发布考试' })
+    expect(dialog).toHaveTextContent('可以新建作答')
     await actor.click(within(dialog).getByRole('button', { name: '确认重新发布' }))
 
     expect(publishExamMock).toHaveBeenCalledWith(3)
     expect(await screen.findByText('已重新发布考试 M4 已撤回考试')).toBeInTheDocument()
+  })
+
+  it('explains that republishing an already ended exam keeps it closed to students', async () => {
+    const actor = userEvent.setup()
+    listExamsMock.mockResolvedValue({ items: [withdrawnExam], page: 0, size: 20, total: 1 })
+    renderPage()
+    await screen.findByText('M4 已撤回考试')
+
+    await actor.click(screen.getByRole('button', { name: '重新发布考试 3' }))
+    const dialog = await screen.findByRole('dialog', { name: '重新发布考试' })
+
+    expect(dialog).toHaveTextContent('结束时间已经过去')
+    expect(dialog).toHaveTextContent('学生不能再新建作答')
+    expect(dialog).not.toHaveTextContent('可以新建作答')
+  })
+
+  it('shows the field-level reason when republishing is rejected', async () => {
+    const actor = userEvent.setup()
+    listExamsMock.mockResolvedValue({ items: [withdrawnExam], page: 0, size: 20, total: 1 })
+    publishExamMock.mockRejectedValue(
+      new ApiError('请求参数校验失败', 400, 'VALIDATION_FAILED', [
+        { field: 'endAt', message: '结束时间必须晚于当前时间' },
+      ]),
+    )
+    renderPage()
+    await screen.findByText('M4 已撤回考试')
+
+    await actor.click(screen.getByRole('button', { name: '重新发布考试 3' }))
+    const dialog = await screen.findByRole('dialog', { name: '重新发布考试' })
+    await actor.click(within(dialog).getByRole('button', { name: '确认重新发布' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('结束时间必须晚于当前时间')
   })
 })

@@ -476,6 +476,7 @@ export function ExamEditorPage() {
         <ExamStatusModal
           examId={exam.id}
           examTitle={exam.title}
+          endAt={exam.endAt}
           action={statusAction}
           onClose={() => setStatusAction(null)}
           onDone={(updated) => handleStatusDone(statusAction, updated)}

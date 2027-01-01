@@ -303,7 +303,7 @@ class ExamIntegrationTests extends ApiTestSupport {
 
         send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", csrf)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("EXAM_NOT_DRAFT"));
+                .andExpect(jsonPath("$.code").value("EXAM_ALREADY_PUBLISHED"));
 
         sendJson(teacher.session(), HttpMethod.PUT, "/api/questions/" + bankQuestionId,
                         objectMapper.writeValueAsString(questionBody("SINGLE_CHOICE",
@@ -513,6 +513,39 @@ class ExamIntegrationTests extends ApiTestSupport {
                         "/api/exams/" + draftExamId + "/withdraw", csrf)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EXAM_NOT_PUBLISHED"));
+    }
+
+    @Test
+    void republishRestoresWithdrawnExamAfterItsWindowEnded() throws Exception {
+        Instant now = Instant.now();
+        LoginResult teacher = newTeacher("exam.republish.ended");
+        CsrfPair csrf = fetchCsrf();
+        long bankQuestionId = createBankQuestion(teacher, csrf, "SINGLE_CHOICE", "M4QB republish ended");
+        long examId = createExam(teacher, csrf,
+                examMap("M4 republish ended", now.minusSeconds(3600), now.plusSeconds(7200), 60, null));
+        addQuestionToExam(teacher, csrf, examId, bankQuestionId, 5);
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", csrf)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+        String publishedAt = JsonPath.read(detailJson(teacher, examId), "$.publishedAt");
+
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/withdraw", csrf)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WITHDRAWN"));
+
+        // Move the exam window into the past: republishing must still succeed because the paper
+        // and the window were frozen on first publish.
+        Exam ended = examRepository.findById(examId).orElseThrow();
+        ended.setEndAt(now.minusSeconds(60));
+        examRepository.saveAndFlush(ended);
+        entityManager.clear();
+
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", csrf)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.phase").value("ENDED"))
+                .andExpect(jsonPath("$.questionCount").value(1))
+                .andExpect(jsonPath("$.publishedAt").value(publishedAt));
     }
 
     private LoginResult newTeacher(String username) throws Exception {

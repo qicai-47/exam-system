@@ -326,6 +326,7 @@ export function TeacherExamsPage() {
         <ExamStatusModal
           examId={statusAction.exam.id}
           examTitle={statusAction.exam.title}
+          endAt={statusAction.exam.endAt}
           action={statusAction.action}
           onClose={() => setStatusAction(null)}
           onDone={() => handleStatusDone(statusAction.action, statusAction.exam)}
