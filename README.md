@@ -1,26 +1,105 @@
-# 在线考试系统（MVP）
+# 在线考试系统
 
 [![CI](https://github.com/qicai-47/exam-system/actions/workflows/ci.yml/badge.svg)](https://github.com/qicai-47/exam-system/actions/workflows/ci.yml)
 
-一个用于展示独立全栈交付能力的在线考试系统：管理员建账号，教师建题库/组卷/发布，学生在服务端计时下作答并自动保存，提交幂等、超时自动交卷、客观题自动判分，教师查看统计。
+一个可部署的全栈在线考试系统，覆盖管理员账号管理、教师题库与组卷、学生限时作答、自动保存、幂等提交、超时交卷、自动判分、成绩复盘和教师统计。
 
-**技术栈**：Spring Boot 3.5.16 + Java 21（Spring Security 会话认证 + CSRF）、React 19 + TypeScript + Vite、PostgreSQL 16（Flyway）。
-**当前阶段**：**M8 交付完成（v0.1.0）**。GitHub Actions CI 已通过（包含 Docker Compose 栈与 Playwright E2E）；当前提供本地原生启动与 Docker Compose 启动方式，未提供公网在线地址。
+项目定位是个人全栈作品和可演示的 MVP，重点展示业务闭环、并发与一致性处理、权限控制、测试和部署能力。
 
-- 设计文档：[docs/design.md](docs/design.md)（范围、关键取舍、数据模型、接口清单、页面流程、测试策略、里程碑）
-- 部署文档：[docs/deployment.md](docs/deployment.md)（Docker Compose、Nginx、CI、E2E 与生产注意事项）
-- 演示脚本：[docs/demo-script.md](docs/demo-script.md)（6–8 分钟录制流程与彩排清单）
-- 里程碑：M0 设计 → M1 骨架 → M2 登录/账号 → M3 题库 → M4 组卷发布 → M5 作答会话/自动保存 → M6 提交/超时/判分 → M7 成绩/统计 → **M8 部署/交付**
+## 界面预览
 
-## 项目亮点
+以下位置用于放置项目截图。将图片放入 `docs/screenshots/` 后即可替换占位文件。
 
-- **完整三端业务闭环**：管理员账号与角色管理、教师题库与快照组卷发布、学生限时作答与自动保存、幂等提交与超时结算、自动判分、成绩页、教师统计页。
-- **关键工程规则**：服务端时钟决定考试窗口与截止时间；提交接口幂等并用 attempt 行锁串行化；提交答案快照整体校验与原子替换；客户端自动保存带 debounce、串行发送、退避重试和服务端时间校正。
-- **真实环境验证**：后端 58 个测试使用真实 PostgreSQL 16 + Flyway + MockMvc/JPA 服务测试，不绕过登录会话与 CSRF；前端 64 个测试；Playwright 1 个主链路 E2E。
-- **工程化交付**：Flyway 迁移、统一错误模型、RBAC 资源归属校验、Dockerfile ×2、Nginx 同源反代、Docker Compose、GitHub Actions CI、可选演示种子、部署文档与设计文档。
+| 登录页 | 教师组卷 | 学生作答 |
+| --- | --- | --- |
+| ![登录页](docs/screenshots/login.png) | ![教师组卷](docs/screenshots/teacher-exam.png) | ![学生作答](docs/screenshots/student-attempt.png) |
 
-> 项目定位为**个人全栈项目 / MVP**，不是生产级高可用系统。当前限制见下方“安全与已知限制”。
+| 成绩复盘 | 教师统计 |
+| --- | --- |
+| ![成绩复盘](docs/screenshots/result.png) | ![教师统计](docs/screenshots/stats.png) |
 
+## 核心功能
+
+- **管理员**：创建账号、修改角色、启停账号、重置密码
+- **教师**：维护题库、组卷、发布考试、查看作答和统计
+- **学生**：开始考试、限时作答、自动保存、刷新恢复、提交和查看成绩
+- **工程能力**：服务端时钟、提交幂等、行锁串行化、答案快照校验、超时自动交卷、RBAC 资源隔离
+- **交付能力**：Flyway 迁移、Docker Compose、Nginx、GitHub Actions、Playwright E2E
+
+## 技术栈
+
+| 层次 | 技术 |
+| --- | --- |
+| 后端 | Spring Boot 3.5.16、Java 21、Spring Security、JPA、Flyway |
+| 前端 | React 19、TypeScript、Vite 8 |
+| 数据库 | PostgreSQL 16 |
+| 测试 | JUnit、MockMvc、Vitest、Playwright |
+| 部署 | Docker Compose、Nginx、GitHub Actions |
+
+## 系统架构
+
+```mermaid
+flowchart LR
+  B[浏览器] --> N[Nginx\nSPA 静态资源与 /api 反向代理]
+  N --> F[React + Vite]
+  N --> A[Spring Boot API]
+  A --> S[Spring Security\n会话认证与 CSRF]
+  A --> P[(PostgreSQL 16)]
+  A --> M[Flyway\n数据库迁移]
+```
+
+核心流程是教师创建题库和考试，发布后生成不可变试卷快照。学生开始作答后，答案通过服务端接口自动保存，提交时按完整快照校验并判分，教师可以查看成绩列表和统计。
+
+## 快速启动
+
+### Docker Compose
+
+```powershell
+git clone https://github.com/qicai-47/exam-system.git
+cd exam-system
+Copy-Item .env.example .env
+# 编辑 .env，至少修改数据库密码和管理员密码
+docker compose up --build -d
+```
+
+启动后访问：
+
+```text
+http://localhost:8080
+```
+
+检查后端：
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/health
+```
+
+### 本地开发
+
+后端和前端的原生启动方式见 [部署文档](docs/deployment.md)。完整 Docker 安装与排错说明见 [Docker 安装指南](docs/docker-install-guide.md)。
+
+## 本地演示账号
+
+仅在 `.env` 设置 `APP_SEED_DEMO=true` 时创建，**不要用于生产环境**。
+
+```text
+教师账号：demo.teacher
+学生账号：demo.student
+密码：DemoPass1!
+```
+
+## 简历项目描述
+
+> 基于 Spring Boot、React 和 PostgreSQL 开发在线考试系统，覆盖题库、组卷、限时作答、自动保存、超时交卷、自动判分和统计分析。通过服务端时钟、行锁、幂等提交和答案快照校验保证考试流程的一致性，并使用 Docker、GitHub Actions 和 Playwright 完成工程化交付。
+
+## 文档
+
+- [设计文档](docs/design.md)
+- [部署文档](docs/deployment.md)
+- [Docker 安装指南](docs/docker-install-guide.md)
+- [演示脚本](docs/demo-script.md)
+
+---
 ## 已交付
 
 ### M1：工程骨架与测试基线
@@ -306,3 +385,4 @@ npm run test:e2e
 ## 关键设计
 
 关键取舍（会话认证、试卷快照、服务端计时、提交幂等、判分与成绩可见性）见 [docs/design.md](docs/design.md)。它们是后续实现的依据，也会随实现更新。
+
