@@ -18,6 +18,8 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long>, JpaSpec
 
     boolean existsByRole(UserRole role);
 
+    long countByRoleAndEnabledTrue(UserRole role);
+
     long countByRoleAndEnabledTrueAndIdNot(UserRole role, Long id);
 
     /**

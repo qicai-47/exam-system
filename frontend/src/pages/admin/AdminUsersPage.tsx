@@ -6,6 +6,7 @@ import { ApiError } from '../../api/client'
 import type { AdminUser, UserRole } from '../../api/types'
 import { useAuth } from '../../auth/auth-context'
 import { Modal } from '../../components/Modal'
+import { PasswordInput } from '../../components/PasswordInput'
 import { errorMessage } from '../../ui/errors'
 import { formatDateTime, ROLE_LABELS, ROLE_OPTIONS } from '../../ui/labels'
 
@@ -315,6 +316,7 @@ function CreateUserModal({
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [role, setRole] = useState<UserRole>('STUDENT')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
@@ -324,6 +326,10 @@ function CreateUserModal({
     event.preventDefault()
     setError(null)
     setFieldErrors({})
+    if (password !== confirmPassword) {
+      setFieldErrors({ confirmPassword: '两次输入的密码不一致' })
+      return
+    }
     setSaving(true)
     try {
       const created = await createUser({ username, displayName, password, role })
@@ -361,15 +367,29 @@ function CreateUserModal({
         </div>
         <div className="form-field">
           <label htmlFor="create-password">初始密码</label>
-          <input
+          <PasswordInput
             id="create-password"
-            type="password"
+            toggleLabel="初始密码"
             autoComplete="new-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
           <span className="hint">8-72 个字符；请通过安全方式告知用户。</span>
           {fieldErrors.password && <span className="field-error">{fieldErrors.password}</span>}
+        </div>
+        <div className="form-field">
+          <label htmlFor="create-confirm-password">确认密码</label>
+          <PasswordInput
+            id="create-confirm-password"
+            toggleLabel="确认密码"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+          />
+          <span className="hint">请再次输入初始密码。</span>
+          {fieldErrors.confirmPassword && (
+            <span className="field-error">{fieldErrors.confirmPassword}</span>
+          )}
         </div>
         <div className="form-field">
           <label htmlFor="create-role">角色</label>
@@ -557,9 +577,9 @@ function ResetPasswordModal({
         </p>
         <div className="form-field">
           <label htmlFor="reset-new-password">新密码</label>
-          <input
+          <PasswordInput
             id="reset-new-password"
-            type="password"
+            toggleLabel="新密码"
             autoComplete="new-password"
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
@@ -569,9 +589,9 @@ function ResetPasswordModal({
         </div>
         <div className="form-field">
           <label htmlFor="reset-confirm-password">确认新密码</label>
-          <input
+          <PasswordInput
             id="reset-confirm-password"
-            type="password"
+            toggleLabel="确认新密码"
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}

@@ -11,6 +11,9 @@ public final class ExamPhases {
         if (exam.getStatus() == ExamStatus.DRAFT) {
             return ExamPhase.DRAFT;
         }
+        if (exam.getStatus() == ExamStatus.WITHDRAWN) {
+            return ExamPhase.WITHDRAWN;
+        }
         if (now.isBefore(exam.getStartAt())) {
             return ExamPhase.SCHEDULED;
         }

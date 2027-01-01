@@ -63,7 +63,7 @@ public class TeacherResultService {
 
     public PageResponse<TeacherAttemptResponse> listAttempts(Long examId, Long ownerId,
                                                             int page, int size) {
-        requirePublishedOwnedExam(examId, ownerId);
+        requireVisibleOwnedExam(examId, ownerId);
         attemptService.settleOverdueAttemptsForExam(examId);
 
         PageRequest pageable = PageRequest.of(
@@ -98,7 +98,7 @@ public class TeacherResultService {
     }
 
     public ExamStatsResponse getStats(Long examId, Long ownerId) {
-        Exam exam = requirePublishedOwnedExam(examId, ownerId);
+        Exam exam = requireVisibleOwnedExam(examId, ownerId);
         attemptService.settleOverdueAttemptsForExam(examId);
 
         List<ExamAttempt> attempts = examAttemptRepository.findAllByExamId(examId);
@@ -190,10 +190,10 @@ public class TeacherResultService {
                 questionStats);
     }
 
-    private Exam requirePublishedOwnedExam(Long examId, Long ownerId) {
+    private Exam requireVisibleOwnedExam(Long examId, Long ownerId) {
         Exam exam = examRepository.findByIdAndOwnerId(examId, ownerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "考试不存在"));
-        if (exam.getStatus() != ExamStatus.PUBLISHED) {
+        if (exam.getStatus() != ExamStatus.PUBLISHED && exam.getStatus() != ExamStatus.WITHDRAWN) {
             throw new ApiException(HttpStatus.CONFLICT, "EXAM_NOT_PUBLISHED", "考试尚未发布");
         }
         return exam;

@@ -8,6 +8,7 @@ import {
   publishExam,
   updateExam,
   updateExamQuestionScore,
+  withdrawExam,
 } from '../../api/exams'
 import { listQuestions } from '../../api/questions'
 import type { ExamDetail, ExamQuestion, Question } from '../../api/types'
@@ -20,6 +21,7 @@ const getExamMock = vi.mocked(getExam)
 const updateExamMock = vi.mocked(updateExam)
 const addExamQuestionMock = vi.mocked(addExamQuestion)
 const publishExamMock = vi.mocked(publishExam)
+const withdrawExamMock = vi.mocked(withdrawExam)
 const updateExamQuestionScoreMock = vi.mocked(updateExamQuestionScore)
 const listQuestionsMock = vi.mocked(listQuestions)
 
@@ -83,6 +85,12 @@ const publishedExam: ExamDetail = {
   publishedAt: '2026-12-16T10:00:00Z',
 }
 
+const withdrawnExam: ExamDetail = {
+  ...publishedExam,
+  status: 'WITHDRAWN',
+  phase: 'WITHDRAWN',
+}
+
 const updatedDraftExam: ExamDetail = {
   ...baseExam,
   title: '更新后的考试',
@@ -125,6 +133,7 @@ describe('ExamEditorPage', () => {
     updateExamMock.mockReset()
     addExamQuestionMock.mockReset()
     publishExamMock.mockReset()
+    withdrawExamMock.mockReset()
     updateExamQuestionScoreMock.mockReset()
     listQuestionsMock.mockReset()
   })
@@ -168,6 +177,23 @@ describe('ExamEditorPage', () => {
     expect(await screen.findByText('考试已发布')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: '查看统计' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '发布考试' })).not.toBeInTheDocument()
+  })
+
+  it('withdraws a published exam after confirmation', async () => {
+    const actor = userEvent.setup()
+    getExamMock.mockResolvedValue(publishedExam)
+    withdrawExamMock.mockResolvedValue(withdrawnExam)
+    renderEditor()
+
+    await screen.findByRole('heading', { name: 'M4 期中考试' })
+    await actor.click(screen.getByRole('button', { name: '撤回考试' }))
+    const dialog = await screen.findByRole('dialog', { name: '撤回考试' })
+    await actor.click(within(dialog).getByRole('button', { name: '确认撤回' }))
+
+    expect(withdrawExamMock).toHaveBeenCalledWith(1)
+    expect(await screen.findByText('考试已撤回，学生端不再显示')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '重新发布' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '撤回考试' })).not.toBeInTheDocument()
   })
 
   it('saves edited metadata before opening the publish confirmation', async () => {

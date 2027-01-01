@@ -66,6 +66,7 @@ describe('AdminUsersPage', () => {
     await actor.type(within(dialog).getByLabelText('用户名'), 'new.teacher')
     await actor.type(within(dialog).getByLabelText('显示名'), '新老师')
     await actor.type(within(dialog).getByLabelText('初始密码'), 'Password1!')
+    await actor.type(within(dialog).getByLabelText('确认密码'), 'Password1!')
     await actor.selectOptions(within(dialog).getByLabelText('角色'), 'TEACHER')
     await actor.click(within(dialog).getByRole('button', { name: '创建' }))
 
@@ -76,6 +77,24 @@ describe('AdminUsersPage', () => {
       role: 'TEACHER',
     })
     expect(await screen.findByText('已创建用户 new.teacher')).toBeInTheDocument()
+  })
+
+  it('requires the create password confirmation to match', async () => {
+    const actor = userEvent.setup()
+    listUsersMock.mockResolvedValue({ items: [teacher], page: 0, size: 20, total: 1 })
+    renderPage()
+    await screen.findByText('teacher1')
+
+    await actor.click(screen.getByRole('button', { name: '新建用户' }))
+    const dialog = await screen.findByRole('dialog', { name: '新建用户' })
+    await actor.type(within(dialog).getByLabelText('用户名'), 'new.teacher')
+    await actor.type(within(dialog).getByLabelText('显示名'), '新老师')
+    await actor.type(within(dialog).getByLabelText('初始密码'), 'Password1!')
+    await actor.type(within(dialog).getByLabelText('确认密码'), 'Password2!')
+    await actor.click(within(dialog).getByRole('button', { name: '创建' }))
+
+    expect(await within(dialog).findByText('两次输入的密码不一致')).toBeInTheDocument()
+    expect(createUserMock).not.toHaveBeenCalled()
   })
 
   it('shows a server error without closing the create modal', async () => {

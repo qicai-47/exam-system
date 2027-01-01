@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { deleteExam, listExams } from '../../api/exams'
+import { getTeacherOverview } from '../../api/teacher'
 import type { ExamStatus, ExamSummary } from '../../api/types'
 import { Modal } from '../../components/Modal'
 import { errorMessage } from '../../ui/errors'
@@ -11,6 +12,7 @@ import {
   EXAM_STATUS_OPTIONS,
   formatDateTime,
 } from '../../ui/labels'
+import { ExamStatusModal, type ExamStatusAction } from './ExamStatusModal'
 
 const PAGE_SIZE = 20
 
@@ -32,6 +34,11 @@ export function TeacherExamsPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [deleting, setDeleting] = useState<ExamSummary | null>(null)
+  const [studentCount, setStudentCount] = useState<number | null>(null)
+  const [statusAction, setStatusAction] = useState<{
+    exam: ExamSummary
+    action: ExamStatusAction
+  } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -39,15 +46,19 @@ export function TeacherExamsPage() {
       setLoading(true)
       setError(null)
       try {
-        const response = await listExams({
-          page,
-          size: PAGE_SIZE,
-          keyword: appliedFilters.keyword,
-          status: appliedFilters.status || undefined,
-        })
+        const [response, overview] = await Promise.all([
+          listExams({
+            page,
+            size: PAGE_SIZE,
+            keyword: appliedFilters.keyword,
+            status: appliedFilters.status || undefined,
+          }),
+          getTeacherOverview(),
+        ])
         if (cancelled) return
         setExams(response.items)
         setTotal(response.total)
+        setStudentCount(overview.studentCount)
       } catch (loadError) {
         if (cancelled) return
         setError(errorMessage(loadError))
@@ -87,18 +98,34 @@ export function TeacherExamsPage() {
     setReloadKey((value) => value + 1)
   }
 
+  function handleStatusDone(action: ExamStatusAction, exam: ExamSummary) {
+    setStatusAction(null)
+    setNotice(action === 'withdraw' ? `已撤回考试 ${exam.title}` : `已重新发布考试 ${exam.title}`)
+    setReloadKey((value) => value + 1)
+  }
+
   return (
     <section className="page-section">
       <div className="page-header">
         <div>
           <p className="eyebrow">教师 · 考试</p>
           <h1>考试</h1>
-          <p className="muted">创建草稿、从题库组卷、设置分值并发布；发布后试卷内容不可再修改。</p>
+          <p className="muted">
+            创建草稿、从题库组卷、设置分值并发布；发布后试卷内容不可修改，但可以撤回。
+          </p>
         </div>
         <Link className="button" to="/teacher/exams/new">
           新建考试
         </Link>
       </div>
+
+      <section className="stats-overview" aria-label="教学概览">
+        <div className="stat-card">
+          <span className="stat-label">在册学生</span>
+          <strong className="stat-value">{studentCount ?? '—'}</strong>
+          <span className="muted">已启用的学生账号</span>
+        </div>
+      </section>
 
       <form className="toolbar" onSubmit={handleSearch}>
         <div className="form-field">
@@ -215,7 +242,7 @@ export function TeacherExamsPage() {
                         >
                           {exam.status === 'DRAFT' ? '编辑' : '查看'}
                         </Link>
-                        {exam.status === 'PUBLISHED' && (
+                        {(exam.status === 'PUBLISHED' || exam.status === 'WITHDRAWN') && (
                           <Link
                             className="text-button"
                             to={`/teacher/exams/${exam.id}/stats`}
@@ -223,6 +250,26 @@ export function TeacherExamsPage() {
                           >
                             统计
                           </Link>
+                        )}
+                        {exam.status === 'PUBLISHED' && (
+                          <button
+                            className="text-button"
+                            type="button"
+                            aria-label={`撤回考试 ${exam.id}`}
+                            onClick={() => setStatusAction({ exam, action: 'withdraw' })}
+                          >
+                            撤回
+                          </button>
+                        )}
+                        {exam.status === 'WITHDRAWN' && (
+                          <button
+                            className="text-button"
+                            type="button"
+                            aria-label={`重新发布考试 ${exam.id}`}
+                            onClick={() => setStatusAction({ exam, action: 'republish' })}
+                          >
+                            重新发布
+                          </button>
                         )}
                         {exam.status === 'DRAFT' && (
                           <button
@@ -273,6 +320,15 @@ export function TeacherExamsPage() {
           exam={deleting}
           onClose={() => setDeleting(null)}
           onDeleted={handleDeleted}
+        />
+      )}
+      {statusAction && (
+        <ExamStatusModal
+          examId={statusAction.exam.id}
+          examTitle={statusAction.exam.title}
+          action={statusAction.action}
+          onClose={() => setStatusAction(null)}
+          onDone={() => handleStatusDone(statusAction.action, statusAction.exam)}
         />
       )}
     </section>

@@ -84,6 +84,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/student/**").hasRole("STUDENT")
                         .requestMatchers("/api/attempts/**").hasRole("STUDENT")
                         .requestMatchers(HttpMethod.POST, "/api/exams/*/attempts").hasRole("STUDENT")
+                        .requestMatchers("/api/teacher/**").hasRole("TEACHER")
                         .requestMatchers("/api/questions/**").hasRole("TEACHER")
                         .requestMatchers("/api/exams/**").hasRole("TEACHER")
                         .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()

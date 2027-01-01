@@ -201,7 +201,9 @@ public class ExamService {
 
     public ExamDetailResponse publishExam(Long id, Long ownerId) {
         Exam exam = findOwnedExamForUpdate(id, ownerId);
-        requireDraft(exam);
+        if (exam.getStatus() == ExamStatus.PUBLISHED) {
+            throw new ApiException(HttpStatus.CONFLICT, "EXAM_NOT_DRAFT", "考试已发布，不能再修改");
+        }
         List<ExamQuestion> questions = examQuestionRepository.findByExamIdOrderBySortOrderAsc(id);
         if (questions.isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, "EXAM_EMPTY", "试卷至少需要 1 道题");
@@ -219,6 +221,15 @@ public class ExamService {
 
         exam.setStatus(ExamStatus.PUBLISHED);
         exam.setPublishedAt(now);
+        return toDetail(examRepository.saveAndFlush(exam));
+    }
+
+    public ExamDetailResponse withdrawExam(Long id, Long ownerId) {
+        Exam exam = findOwnedExamForUpdate(id, ownerId);
+        if (exam.getStatus() != ExamStatus.PUBLISHED) {
+            throw new ApiException(HttpStatus.CONFLICT, "EXAM_NOT_PUBLISHED", "考试尚未发布，不能撤回");
+        }
+        exam.setStatus(ExamStatus.WITHDRAWN);
         return toDetail(examRepository.saveAndFlush(exam));
     }
 

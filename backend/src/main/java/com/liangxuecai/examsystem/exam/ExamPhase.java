@@ -4,5 +4,6 @@ public enum ExamPhase {
     DRAFT,
     SCHEDULED,
     ONGOING,
-    ENDED
+    ENDED,
+    WITHDRAWN
 }

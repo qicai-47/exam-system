@@ -40,9 +40,13 @@ export interface Question {
   updatedAt: string
 }
 
-export type ExamStatus = 'DRAFT' | 'PUBLISHED'
+export type ExamStatus = 'DRAFT' | 'PUBLISHED' | 'WITHDRAWN'
 
-export type ExamPhase = 'DRAFT' | 'SCHEDULED' | 'ONGOING' | 'ENDED'
+export type ExamPhase = 'DRAFT' | 'SCHEDULED' | 'ONGOING' | 'ENDED' | 'WITHDRAWN'
+
+export interface TeacherOverview {
+  studentCount: number
+}
 
 export interface ExamQuestionOption {
   id: number

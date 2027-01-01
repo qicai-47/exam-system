@@ -5,6 +5,7 @@ import type { AuthUser } from '../api/types'
 import { useAuth } from '../auth/auth-context'
 import { canRoleAccessPath, roleHomePath } from '../auth/roleHome'
 import { FullPageLoading } from '../components/FullPageLoading'
+import { PasswordInput } from '../components/PasswordInput'
 import { errorMessage } from '../ui/errors'
 
 function resolveLoginDestination(user: AuthUser, state: unknown): string {
@@ -88,10 +89,9 @@ export function LoginPage() {
             </div>
             <div className="form-field">
               <label htmlFor="login-password">密码</label>
-              <input
+              <PasswordInput
                 id="login-password"
                 name="password"
-                type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}

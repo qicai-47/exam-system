@@ -71,6 +71,21 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: '登录' })).toBeEnabled()
   })
 
+  it('toggles password visibility', async () => {
+    const user = userEvent.setup()
+    renderLogin(createAuthValue())
+
+    const passwordInput = screen.getByLabelText('密码')
+    expect(passwordInput).toHaveAttribute('type', 'password')
+
+    await user.click(screen.getByRole('button', { name: '显示密码' }))
+    expect(passwordInput).toHaveAttribute('type', 'text')
+    expect(screen.getByRole('button', { name: '隐藏密码' })).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByRole('button', { name: '隐藏密码' }))
+    expect(passwordInput).toHaveAttribute('type', 'password')
+  })
+
   it('redirects an already-authenticated user to their home', async () => {
     const value = createAuthValue({
       user: makeAuthUser({ id: 3, username: 'student', displayName: '小明', role: 'STUDENT' }),

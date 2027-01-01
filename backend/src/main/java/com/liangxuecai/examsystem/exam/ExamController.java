@@ -113,4 +113,10 @@ public class ExamController {
                                       @AuthenticationPrincipal AppUserPrincipal actor) {
         return examService.publishExam(id, actor.id());
     }
+
+    @PostMapping("/{id}/withdraw")
+    public ExamDetailResponse withdraw(@PathVariable Long id,
+                                       @AuthenticationPrincipal AppUserPrincipal actor) {
+        return examService.withdrawExam(id, actor.id());
+    }
 }

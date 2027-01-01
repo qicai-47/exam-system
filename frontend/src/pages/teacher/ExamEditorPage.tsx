@@ -23,6 +23,7 @@ import {
   formatDateTime,
 } from '../../ui/labels'
 import { ExamMetadataFields } from './ExamMetadataFields'
+import { ExamStatusModal, type ExamStatusAction } from './ExamStatusModal'
 import type { ExamMetadataDraft } from './examMetadata'
 import {
   buildExamInput,
@@ -50,6 +51,7 @@ export function ExamEditorPage() {
   const [addOpen, setAddOpen] = useState(false)
   const [publishOpen, setPublishOpen] = useState(false)
   const [metadataDirty, setMetadataDirty] = useState(false)
+  const [statusAction, setStatusAction] = useState<ExamStatusAction | null>(null)
 
   useEffect(() => {
     if (invalidId) {
@@ -241,6 +243,14 @@ export function ExamEditorPage() {
     setNotice('考试已发布')
   }
 
+  function handleStatusDone(action: ExamStatusAction, updated: ExamDetail) {
+    setStatusAction(null)
+    setExam(updated)
+    setMetadata(metadataDraftFromExam(updated))
+    setMetadataDirty(false)
+    setNotice(action === 'withdraw' ? '考试已撤回，学生端不再显示' : '考试已重新发布')
+  }
+
   const displayError = invalidId ? '考试不存在' : loadError
 
   return (
@@ -272,6 +282,24 @@ export function ExamEditorPage() {
             </button>
           )}
           {exam?.status === 'PUBLISHED' && (
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => setStatusAction('withdraw')}
+            >
+              撤回考试
+            </button>
+          )}
+          {exam?.status === 'WITHDRAWN' && (
+            <button
+              className="button"
+              type="button"
+              onClick={() => setStatusAction('republish')}
+            >
+              重新发布
+            </button>
+          )}
+          {exam && exam.status !== 'DRAFT' && (
             <Link className="button" to={`/teacher/exams/${exam.id}/stats`}>
               查看统计
             </Link>
@@ -376,6 +404,11 @@ export function ExamEditorPage() {
           <>
             <section className="card exam-summary-card">
               <h2>考试信息</h2>
+              {exam.status === 'WITHDRAWN' && (
+                <p className="hint">
+                  这场考试已撤回：学生端不再显示，也不能新建作答；已有作答与统计仍然保留。
+                </p>
+              )}
               <dl className="exam-summary">
                 <div>
                   <dt>考试时间</dt>
@@ -437,6 +470,15 @@ export function ExamEditorPage() {
           examId={exam.id}
           onClose={() => setPublishOpen(false)}
           onPublished={handlePublished}
+        />
+      )}
+      {exam && statusAction && (
+        <ExamStatusModal
+          examId={exam.id}
+          examTitle={exam.title}
+          action={statusAction}
+          onClose={() => setStatusAction(null)}
+          onDone={(updated) => handleStatusDone(statusAction, updated)}
         />
       )}
     </section>

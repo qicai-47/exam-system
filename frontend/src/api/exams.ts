@@ -97,6 +97,10 @@ export function publishExam(examId: number): Promise<ExamDetail> {
   return apiFetch<ExamDetail>(`/exams/${examId}/publish`, { method: 'POST' })
 }
 
+export function withdrawExam(examId: number): Promise<ExamDetail> {
+  return apiFetch<ExamDetail>(`/exams/${examId}/withdraw`, { method: 'POST' })
+}
+
 export function listExamAttempts(
   examId: number,
   params: ExamAttemptQuery = {},

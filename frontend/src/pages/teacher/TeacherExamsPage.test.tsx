@@ -2,14 +2,19 @@ import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { deleteExam, listExams } from '../../api/exams'
+import { deleteExam, listExams, publishExam, withdrawExam } from '../../api/exams'
+import { getTeacherOverview } from '../../api/teacher'
 import type { ExamSummary } from '../../api/types'
 import { TeacherExamsPage } from './TeacherExamsPage'
 
 vi.mock('../../api/exams')
+vi.mock('../../api/teacher')
 
 const listExamsMock = vi.mocked(listExams)
 const deleteExamMock = vi.mocked(deleteExam)
+const withdrawExamMock = vi.mocked(withdrawExam)
+const publishExamMock = vi.mocked(publishExam)
+const getTeacherOverviewMock = vi.mocked(getTeacherOverview)
 
 const draftExam: ExamSummary = {
   id: 1,
@@ -39,6 +44,14 @@ const publishedExam: ExamSummary = {
   totalScore: 10,
 }
 
+const withdrawnExam: ExamSummary = {
+  ...publishedExam,
+  id: 3,
+  title: 'M4 已撤回考试',
+  status: 'WITHDRAWN',
+  phase: 'WITHDRAWN',
+}
+
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/teacher/exams']}>
@@ -51,7 +64,11 @@ describe('TeacherExamsPage', () => {
   beforeEach(() => {
     listExamsMock.mockReset()
     deleteExamMock.mockReset()
+    withdrawExamMock.mockReset()
+    publishExamMock.mockReset()
+    getTeacherOverviewMock.mockReset()
     listExamsMock.mockResolvedValue({ items: [], page: 0, size: 20, total: 0 })
+    getTeacherOverviewMock.mockResolvedValue({ studentCount: 12 })
   })
 
   it('loads and displays teacher exams with phase labels', async () => {
@@ -66,6 +83,7 @@ describe('TeacherExamsPage', () => {
     expect(listExamsMock).toHaveBeenCalledWith(
       expect.objectContaining({ page: 0, size: 20, keyword: '', status: undefined }),
     )
+    expect(screen.getByLabelText('教学概览')).toHaveTextContent('在册学生12已启用的学生账号')
   })
 
   it('queries with the selected title keyword and status', async () => {
@@ -98,5 +116,41 @@ describe('TeacherExamsPage', () => {
     expect(deleteExamMock).toHaveBeenCalledWith(1)
     expect(await screen.findByText('已删除考试')).toBeInTheDocument()
     await waitFor(() => expect(listExamsMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('withdraws a published exam after confirmation', async () => {
+    const actor = userEvent.setup()
+    listExamsMock.mockResolvedValue({ items: [publishedExam], page: 0, size: 20, total: 1 })
+    withdrawExamMock.mockResolvedValue({ ...publishedExam, status: 'WITHDRAWN', phase: 'WITHDRAWN', questions: [] })
+    renderPage()
+    await screen.findByText('M4 已发布考试')
+
+    await actor.click(screen.getByRole('button', { name: '撤回考试 2' }))
+    const dialog = await screen.findByRole('dialog', { name: '撤回考试' })
+    await actor.click(within(dialog).getByRole('button', { name: '确认撤回' }))
+
+    expect(withdrawExamMock).toHaveBeenCalledWith(2)
+    expect(await screen.findByText('已撤回考试 M4 已发布考试')).toBeInTheDocument()
+    await waitFor(() => expect(listExamsMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('republishes a withdrawn exam after confirmation', async () => {
+    const actor = userEvent.setup()
+    listExamsMock.mockResolvedValue({ items: [withdrawnExam], page: 0, size: 20, total: 1 })
+    publishExamMock.mockResolvedValue({
+      ...withdrawnExam,
+      status: 'PUBLISHED',
+      phase: 'SCHEDULED',
+      questions: [],
+    })
+    renderPage()
+    await screen.findByText('M4 已撤回考试')
+
+    await actor.click(screen.getByRole('button', { name: '重新发布考试 3' }))
+    const dialog = await screen.findByRole('dialog', { name: '重新发布考试' })
+    await actor.click(within(dialog).getByRole('button', { name: '确认重新发布' }))
+
+    expect(publishExamMock).toHaveBeenCalledWith(3)
+    expect(await screen.findByText('已重新发布考试 M4 已撤回考试')).toBeInTheDocument()
   })
 })

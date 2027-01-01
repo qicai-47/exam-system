@@ -445,6 +445,76 @@ class ExamIntegrationTests extends ApiTestSupport {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
+    @Test
+    void teacherCanWithdrawPublishedExamAndRepublishIt() throws Exception {
+        Instant now = Instant.now();
+        LoginResult teacher = newTeacher("exam.withdraw");
+        LoginResult otherTeacher = newTeacher("exam.withdraw.other");
+        CsrfPair csrf = fetchCsrf();
+        CsrfPair otherCsrf = fetchCsrf();
+        long bankQuestionId = createBankQuestion(teacher, csrf, "SINGLE_CHOICE", "M4QB withdraw");
+        long examId = createExam(teacher, csrf,
+                examMap("M4 withdrawable", now.minusSeconds(3600), now.plusSeconds(7200), 60, null));
+        addQuestionToExam(teacher, csrf, examId, bankQuestionId, 5);
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", csrf)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+
+        createUser("exam.withdraw.student", "StudentPass1!", UserRole.STUDENT, true);
+        LoginResult student = login("exam.withdraw.student", "StudentPass1!");
+        CsrfPair studentCsrf = fetchCsrf();
+        getAs(student.session(), "/api/student/exams")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+
+        send(otherTeacher.session(), HttpMethod.POST,
+                        "/api/exams/" + examId + "/withdraw", otherCsrf)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/withdraw", csrf)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WITHDRAWN"))
+                .andExpect(jsonPath("$.phase").value("WITHDRAWN"))
+                .andExpect(jsonPath("$.publishedAt").exists());
+
+        getAs(student.session(), "/api/student/exams")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        send(student.session(), HttpMethod.POST,
+                        "/api/exams/" + examId + "/attempts", studentCsrf)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        getAs(teacher.session(), "/api/exams/" + examId + "/stats")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attemptCount").value(0));
+        Map<String, Object> validMetadata = examMap("M4 withdrawable", now.plusSeconds(3600),
+                now.plusSeconds(7200), 60, null);
+        sendJson(teacher.session(), HttpMethod.PUT, "/api/exams/" + examId,
+                        objectMapper.writeValueAsString(validMetadata), csrf)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EXAM_NOT_DRAFT"));
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/withdraw", csrf)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EXAM_NOT_PUBLISHED"));
+
+        send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", csrf)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.phase").value("ONGOING"));
+        getAs(student.session(), "/api/student/exams")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+
+        long draftExamId = createExam(teacher, csrf,
+                examMap("M4 not published", now.plusSeconds(3600), now.plusSeconds(7200), 60, null));
+        send(teacher.session(), HttpMethod.POST,
+                        "/api/exams/" + draftExamId + "/withdraw", csrf)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EXAM_NOT_PUBLISHED"));
+    }
+
     private LoginResult newTeacher(String username) throws Exception {
         createUser(username, username, "TeacherPass1!", UserRole.TEACHER, true);
         return login(username, "TeacherPass1!");
