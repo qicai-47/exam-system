@@ -88,97 +88,16 @@ Invoke-RestMethod http://localhost:8080/api/health
 密码：DemoPass1!
 ```
 
-## 简历项目描述
-
-> 基于 Spring Boot、React 和 PostgreSQL 开发在线考试系统，覆盖题库、组卷、限时作答、自动保存、超时交卷、自动判分和统计分析。通过服务端时钟、行锁、幂等提交和答案快照校验保证考试流程的一致性，并使用 Docker、GitHub Actions 和 Playwright 完成工程化交付。
-
 ## 文档
 
+- [项目交付历史](docs/project-history.md)
+- [API 接口速览](docs/api.md)
 - [设计文档](docs/design.md)
 - [部署文档](docs/deployment.md)
 - [Docker 安装指南](docs/docker-install-guide.md)
 - [演示脚本](docs/demo-script.md)
 
 ---
-## 已交付
-
-### M1：工程骨架与测试基线
-
-- Spring Boot 3.5.16 后端、Java 21 目标版本、Maven Wrapper 3.9.16
-- Flyway 迁移；统一错误响应（RFC 7807 ProblemDetail + 稳定 `code`）
-- `local` / `test` profile 启动真实 PostgreSQL 16（Zonky embedded-postgres 2.2.3），不依赖 Docker 或系统安装的 PostgreSQL
-- `/api/health` 健康检查（含数据库连通性）
-- React 19 + TypeScript + Vite 8 前端骨架、API 客户端与测试基线
-
-### M2：登录、角色与账号管理
-
-- `V2__create_app_user.sql`：`app_user` 表、角色/状态约束、用户名小写不变量
-- 首次启动时用 `APP_ADMIN_USERNAME` / `APP_ADMIN_PASSWORD` 创建初始管理员（已有管理员则忽略环境变量）
-- 会话登录：BCrypt 密码校验、HttpOnly 会话 Cookie、8 小时会话、同源 Cookie
-- CSRF：`GET /api/auth/csrf` 取 token，写请求带 `X-XSRF-TOKEN`；登录后轮换 token；CSRF 失败统一返回 403 `CSRF_INVALID`
-- 接口：`GET /api/auth/me`、`POST /api/auth/login`、`POST /api/auth/logout`，以及 4 个管理员用户管理接口
-- 管理员用户管理：分页列表、关键字/角色/状态筛选、新建、改显示名/角色/状态、重置密码
-- 账号保护：不能停用或降级自己（`CANNOT_MODIFY_SELF`）；不能移除最后一个启用的管理员（`LAST_ADMIN`）；响应不包含密码哈希
-- 前端：登录页、AuthContext、路由守卫、角色导航、管理员用户管理页（筛选、分页、新建/编辑/重置密码弹窗）
-- 前端入口是 `/login`；登录后按角色跳转：管理员 → `/admin/users`，教师 → `/teacher/exams`，学生 → `/student/exams`
-
-### M3：题库
-
-- `V3__create_question_tables.sql`：`question`、`question_option`；选项随题目级联删除，选项 key/顺序有唯一约束
-- 教师私有题库 API：分页列表（题型/题干关键字筛选）、详情、新建、全量更新（替换选项）、删除
-- 服务端校验：单选恰好 1 个正确项、多选至少 1 个、判断固定 2 个选项且恰好 1 个正确项；题干/解析长度、2–8 个非空选项；选项 key 与顺序由服务端生成
-- 访问控制：`/api/questions/**` 仅 TEACHER；列表只返回本人题目；访问、修改或删除他人题目返回 404
-- 前端：教师导航新增“题库”；题库列表（筛选、分页、删除确认）；新建/编辑页（题型切换、判断固定选项、正确项标记、服务端校验错误展示）
-- 教师顶部导航提供“题库”“考试”两个入口
-
-### M4：组卷、发布与快照
-
-- `V4__create_exam_tables.sql`：`exam`、`exam_question`、`exam_question_option`；发布状态与发布时间一致性约束、窗口/时长/分值约束、来源题外键 `ON DELETE SET NULL`、同一来源题不重复加入的部分唯一索引
-- 考试 API（TEACHER，仅本人）：列表（status/keyword 筛选、分页）、新建、详情、改元数据、删除（仅草稿）、发布
-- 组卷：从题库加入题目时复制题型、题干、选项、正确项、解析为快照；支持调整分值、上下移动排序和移除；同一来源题不能重复加入
-- 发布校验：至少 1 题；选项与正确项完整；结束时间晚于当前时间；及格分为空或不超过总分；发布后元数据和试卷冻结，任何修改返回 409 `EXAM_NOT_DRAFT`
-- 有效阶段由服务端时钟推导：草稿 / 已发布未开始 / 进行中 / 已结束；列表与详情返回题数与总分（不落库存储）
-- 前端：教师“考试”列表（筛选、分页、删除确认）；新建考试页；草稿编辑页（元数据、从题库搜索/筛选添加题目、分值、排序、移除、发布确认）；发布前自动保存已改动的元数据；发布后只读并显示“查看统计”（M7 统计页）
-- 时间按浏览器本地时区输入和显示，前端转换为 UTC ISO 字符串发送
-
-### M5：作答会话与自动保存
-
-- `V5__create_attempt_tables.sql`：`exam_attempt`（每场考试每名学生唯一）、`attempt_answer_option`；状态与提交字段一致性约束、`(option_id, exam_question_id)` 复合外键
-- 学生考试 API：已发布考试分页列表（按开始时间倒序，带阶段、题数、总分、`myAttempt`）；开始/取回作答（幂等、时间窗校验、`deadlineAt = min(now + duration, endAt)`）；读取作答状态（不含正确项和解析）；保存/替换/清空单题选择
-- 并发与归属：开始作答时锁定考试行，保存答案时锁定作答行；学生只能读写本人的作答，访问他人作答应返回 404；`/api/student/**`、`/api/attempts/**` 与开始作答的精确路径只允许 STUDENT
-- 服务端截止校验：截止后的保存请求返回 409 `EXAM_TIME_UP` 且不写入；M6 已实现 TIMEOUT 结算、自动交卷与判分
-- 前端：“我的考试”列表（阶段、本人作答状态、开始前确认）；作答页（吸顶倒计时、已保存/保存中/保存失败、题号导航、按题型单选/多选）；自动保存队列（500ms 合并、同一题只保留最新值、串行发送、网络失败退避重试、4xx 停止重试）；用保存响应的 `serverTime` 校正倒计时；刷新后从服务端恢复已保存选择。**未收到服务端确认的本地草稿**（含清空答案/多选）同时写入当前标签页的 `sessionStorage`，刷新后先覆盖显示并自动重发，收到保存响应后才清除；提交成功后主动清空草稿。
-- 倒计时归零时禁用输入并提示时间到；M6 增加提交、自动交卷与判分，M7 已实现成绩页与解析可见性
-
-### M6：提交、超时与判分
-
-- 提交 API：`POST /api/attempts/{attemptId}/submit` 支持可选的完整答案快照 `{answers:[...]}`；快照整体替换已保存答案，逐题校验并校验整个快照，非法快照整体回滚；没有 `answers` 字段或没有请求体时按已保存答案判分
-- 判分规则：所选选项集合与正确项集合完全一致才得该题满分，多选题无部分分；未作答 0 分；`maxScore` 为试卷题分值之和；提交后固化 `score`、`maxScore`、`submittedAt`、`submitReason`
-- 幂等与并发：重复提交忽略请求体并返回已存结果；提交、保存、超时结算都以 attempt 行锁串行化；`submittedAt` 固化到数据库精度，重复响应结果一致
-- 超时：`submit` 在截止后忽略快照，按已落库答案以 `TIMEOUT` 结算（`submittedAt = deadlineAt`）；`GET`/保存/再次开始遇到已到期未结算作答时先惰性结算；后台调度器每 10 秒扫描一次到期作答（`APP_AUTOSUBMIT_INTERVAL_MS` 可调，`test` profile 关闭调度线程）
-- 前端：作答页顶部“提交”按钮和确认框（提示未作答题数，提交当前全部答案快照）；倒计时归零自动提交且只触发一次；保存遇到 `EXAM_TIME_UP`/已提交时尝试拉回交卷结果；交卷失败显示错误与“重试交卷”；交卷成功后跳转成绩页（M7 起）
-- 快照语义：提交快照是整份答案；未作答的题目发送空数组，快照中省略的题目按未作答处理（不会合并旧的已保存选择）；完整成绩页、答案解析和教师统计在 M7 已实现
-
-### M7：成绩与统计
-
-- 学生成绩 API：`GET /api/attempts/{attemptId}/result`；提交后立即返回分数/满分、及格分与是否及格、提交时间与方式；`reviewAvailable = now >= exam.endAt`，仅考试结束后返回逐题选择、正确答案、得分、解析和选项正确标记；结束前响应不包含答案/解析；他人成绩 404，进行中的作答 409 `ATTEMPT_NOT_SUBMITTED`（已到期则先惰性结算）
-- 教师作答列表 API：`GET /api/exams/{id}/attempts?page=&size=`，仅考试所有者且已发布（草稿 409 `EXAM_NOT_PUBLISHED`，他人 404）；返回学生 username/displayName、状态、分数、开始/截止/提交时间与提交原因；按提交时间倒序、进行中在后；读取前惰性结算过期作答
-- 教师统计 API：`GET /api/exams/{id}/stats`；作答数/已提交/进行中、平均/最高/最低分、及格率（未设置及格分或无提交为 null）、五段分数分布、逐题作答数/正确人数/正确率（无提交时 accuracy 为 null）；读取前惰性结算
-- 统计口径：`attemptCount = submittedCount + inProgressCount`；分数只算已提交；及格率 `score >= passScore` / 已提交数；分数段按 `score / maxScore` 分为 `[0,60)`、`[60,70)`、`[70,80)`、`[80,90)`、`[90,100]`；逐题正确率 = 得满分人数 / 已提交数，多选无部分分
-- 前端：成绩页 `/student/attempts/:attemptId/result`（分数、及格状态、提交信息；考试结束后显示逐题选择/正确答案/解析，结束前提示并可手动刷新）；教师统计页 `/teacher/exams/:examId/stats`（概览卡片、CSS 分数段条形图、逐题正确率表、分页作答列表）；提交/自动交卷成功后跳转成绩页，作答页刷新遇到 409 自动转成绩页，学生考试列表对已提交/已结束作答提供“查看成绩”
-- M7 无新增迁移，沿用 V5 的 attempt/answer 表；统计与作答列表读取前的惰性结算复用 M6 的 TIMEOUT 结算逻辑
-
-### M8：交付与部署
-
-- **交付物**：两个 `Dockerfile`、`docker-compose.yml`（PostgreSQL 16 + backend + Nginx 前端）、`frontend/nginx.conf`（SPA 回退与 `/api/` 同源反代）、`.dockerignore`、`.github/workflows/ci.yml`、`docs/deployment.md`、`docs/demo-script.md`
-- **Docker Compose**：数据库使用命名卷，数据库和后端不向主机暴露端口，只映射 Nginx；后端启动时自动 Flyway 迁移；数据库健康检查通过后才启动 backend
-- **CI**（GitHub Actions）：后端 `./mvnw verify`（真实嵌入式 PostgreSQL）、前端 typecheck/lint/test/build、e2e job 用 Compose 构建完整栈后跑 Playwright；e2e job 还执行 `docker compose config` 和健康等待
-- **Playwright E2E**：`frontend/e2e/main-flow.spec.ts` 覆盖主链路——教师新建两道题、组卷、发布 → 学生登录、开始作答、自动保存 → 刷新恢复 → 提交 → 成绩页 → 教师查看统计与作答列表
-- **演示种子**：`APP_SEED_DEMO=true` 时创建 `demo.teacher` / `demo.student`（密码 `DemoPass1!`，仅本地演示）和一场已发布演示考试（三题、15 分、及格分 10）；种子幂等，已有账号不修改
-- **版本**：M8 起后端版本为 `0.1.0`；已打 tag `v0.1.0`
-- **验证现状**：GitHub Actions CI 已实际跑通 backend、frontend、e2e 三个 job；e2e job 在 Docker Compose 容器栈中启动 PostgreSQL + backend + Nginx，并运行 Playwright 主链路。本机无 Docker，本机 E2E 使用原生后端（local profile + 独立嵌入式 PG + 演示种子）+ Vite + Chromium 通过；未做公网部署
-- **演示视频**：脚本与彩排清单见 `docs/demo-script.md`；本地 E2E 已作为流程演练通过，实际配音/录屏视频需本人录制
-
 ## 目录结构
 
 ```text
@@ -344,45 +263,9 @@ npm run test:e2e
   - Maven Wrapper 下载 Maven 发行版时，可设置 `MVNW_REPOURL=https://maven.aliyun.com/repository/public`
 - **后端嵌入式 PostgreSQL 二进制**：当前覆盖 Windows amd64 与 Linux amd64；其他平台需要补充对应依赖或用 Docker。
 
-## 接口速览（M2–M7）
-
-| 方法 | 路径 | 权限 | 说明 |
-| --- | --- | --- | --- |
-| GET | `/api/auth/csrf` | 公开 | 取 CSRF token，返回 `{token, headerName}` |
-| POST | `/api/auth/login` | 公开（需 CSRF） | `{username, password}`；建立会话并返回当前用户 |
-| POST | `/api/auth/logout` | 登录 | 注销并失效会话 |
-| GET | `/api/auth/me` | 登录 | 当前用户 |
-| GET | `/api/admin/users` | ADMIN | 分页列表，支持 keyword/role/enabled |
-| POST | `/api/admin/users` | ADMIN | 新建用户 |
-| PATCH | `/api/admin/users/{id}` | ADMIN | 改显示名/角色/启用状态 |
-| POST | `/api/admin/users/{id}/reset-password` | ADMIN | 重置密码 |
-| GET | `/api/questions` | TEACHER | 本人题库分页列表，支持 keyword/type |
-| POST | `/api/questions` | TEACHER | 新建题目（服务端生成选项 key 与顺序） |
-| GET | `/api/questions/{id}` | TEACHER 本人 | 题目详情（含正确项） |
-| PUT | `/api/questions/{id}` | TEACHER 本人 | 全量更新并替换选项 |
-| DELETE | `/api/questions/{id}` | TEACHER 本人 | 删除题目 |
-| GET | `/api/exams` | TEACHER | 本人考试分页列表，支持 status/keyword |
-| POST | `/api/exams` | TEACHER | 新建草稿考试 |
-| GET | `/api/exams/{id}` | TEACHER 本人 | 考试详情与试卷快照（含正确项、解析） |
-| PUT | `/api/exams/{id}` | TEACHER 本人 | 更新草稿元数据；已发布返回 409 |
-| DELETE | `/api/exams/{id}` | TEACHER 本人 | 删除草稿；已发布返回 409 |
-| POST | `/api/exams/{id}/questions` | TEACHER 本人 | 从题库加题并生成快照 |
-| PUT | `/api/exams/{id}/questions/{examQuestionId}` | TEACHER 本人 | 调整试卷题分值 |
-| PUT | `/api/exams/{id}/questions/order` | TEACHER 本人 | 重新排序（必须是全部题目的排列） |
-| DELETE | `/api/exams/{id}/questions/{examQuestionId}` | TEACHER 本人 | 从草稿试卷移除题目 |
-| POST | `/api/exams/{id}/publish` | TEACHER 本人 | 校验并发布；校验失败返回 400/409 |
-| GET | `/api/exams/{id}/attempts` | TEACHER 本人且已发布 | 作答列表，分页；按提交时间倒序、进行中在后；读取前惰性结算 |
-| GET | `/api/exams/{id}/stats` | TEACHER 本人且已发布 | 概览、分数段、逐题正确率与作答列表统计；读取前惰性结算 |
-| GET | `/api/student/exams` | STUDENT | 所有已发布考试分页列表，含阶段与本人 `myAttempt` |
-| POST | `/api/exams/{examId}/attempts` | STUDENT | 开始或取回本人作答（幂等） |
-| GET | `/api/attempts/{attemptId}` | STUDENT 本人 | 作答状态、题目与已保存选择（不含正确项/解析） |
-| PUT | `/api/attempts/{attemptId}/answers/{examQuestionId}` | STUDENT 本人 | 替换/清空单题选择；超时返回 409 |
-| POST | `/api/attempts/{attemptId}/submit` | STUDENT 本人 | 可选快照提交；幂等返回分数/满分/提交原因；超时按已保存答案以 TIMEOUT 结算 |
-| GET | `/api/attempts/{attemptId}/result` | STUDENT 本人 | 成绩与提交信息；`endAt` 后才返回 `review`（逐题选择、正确答案、得分、解析）；未提交 409 |
-
-完整清单与字段约定见 [docs/design.md](docs/design.md) 第 5 节。
-
 ## 关键设计
 
 关键取舍（会话认证、试卷快照、服务端计时、提交幂等、判分与成绩可见性）见 [docs/design.md](docs/design.md)。它们是后续实现的依据，也会随实现更新。
+
+
 
