@@ -527,7 +527,6 @@ class ExamIntegrationTests extends ApiTestSupport {
         send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", csrf)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"));
-        String publishedAt = JsonPath.read(detailJson(teacher, examId), "$.publishedAt");
 
         send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/withdraw", csrf)
                 .andExpect(status().isOk())
@@ -539,6 +538,9 @@ class ExamIntegrationTests extends ApiTestSupport {
         ended.setEndAt(now.minusSeconds(60));
         examRepository.saveAndFlush(ended);
         entityManager.clear();
+        // Read the stored timestamp back from the database so nanosecond truncation cannot skew
+        // the comparison below.
+        String publishedAt = JsonPath.read(detailJson(teacher, examId), "$.publishedAt");
 
         send(teacher.session(), HttpMethod.POST, "/api/exams/" + examId + "/publish", csrf)
                 .andExpect(status().isOk())
