@@ -14,7 +14,7 @@ function localDateTimeInput(date: Date): string {
 async function login(page: Page, username: string, password: string) {
   await page.goto('/login')
   await page.getByLabel('用户名').fill(username)
-  await page.getByLabel('密码').fill(password)
+  await page.getByLabel('密码', { exact: true }).fill(password)
   await Promise.all([
     page.waitForURL((url) => !url.pathname.endsWith('/login')),
     page.getByRole('button', { name: '登录' }).click(),
